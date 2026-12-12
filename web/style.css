@@ -1,0 +1,11 @@
+body { margin: 0; background: #16181d; color: #d8dbe2; font: 14px system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: #22252c; }
+h1 { font-size: 18px; margin: 0; }
+.file input { max-width: 190px; }
+button, select { font: inherit; }
+p { margin: 8px 12px; }
+.help { color: #8b909c; }
+main { display: flex; justify-content: center; padding: 0 12px; }
+/* A PC screen has a 4:3 shape in every mode. */
+#screen { width: min(100%, 960px, calc((100vh - 170px) * 4 / 3)); aspect-ratio: 4 / 3; background: #000; image-rendering: pixelated; outline: none; }
+#screen:focus { box-shadow: 0 0 0 2px #4c7bd9; }

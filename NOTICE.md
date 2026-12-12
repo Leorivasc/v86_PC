@@ -21,6 +21,11 @@ decoder (`third_party/v86/lib/zstd`), with their notices in the files.
 LGPL version 3 (`third_party/v86/bios/COPYING.LESSER`). They are separate programs that
 run inside the emulated PC.
 
+## pce_MAC
+
+`scripts/serve.js` and `tests/browser/cdp.js` come from pce_MAC (GPL v2, by Leo Rivas),
+changed here.
+
 ## Proprietary software
 
 MS-DOS, Windows and other proprietary software are **not** included. Users supply their

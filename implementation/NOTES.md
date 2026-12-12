@@ -12,7 +12,8 @@ writes in Spanish).
   can run repeatably (finding 1).
 - **Phase 1 (the core as a library): done.** `scripts/build-core.sh`,
   `web/js/core/pc_machine.js`, 20 machine tests and 2 script tests.
-- **There is no web page yet.** Next: phase 2 (see "Next step").
+- **Phase 2 (the web shell): step 1 done.** A page runs the PC: screen, keyboard, mouse,
+  floppy, hard disk, CD-ROM, speed and memory (finding 4). No sound, nothing stored.
 
 ## Goal (from the user)
 
@@ -178,6 +179,21 @@ ymfm (C++, BSD). Not started.
 - Disk buffers: v86 writes into the `ArrayBuffer` that it gets. The machine copies every
   image on the way in and on the way out.
 
+### 4. The first page (2026-12-12)
+
+- `web/emulator_worker.js` runs `V86_PCMachine` and sends pictures; `web/js/app/ui.js`
+  has the controls. The machine runs the frames that real time asks for; a slow host
+  drops time.
+- v86 gives text cells and a font, not pixels: `web/js/core/text_screen.js` draws the
+  text modes, so Node and the page see the same picture. It does not blink.
+- The keyboard goes as PS/2 set 1 scan codes (`web/js/core/keymap.js`). The layout is
+  the guest's: the page sends key positions.
+- FreeDOS 1.4's boot floppy reaches its installer in about 14 s at 60 pictures per
+  second.
+- **No sound, and a risk with it:** v86 plays Sound Blaster data when the speaker side
+  asks for it (`dac-request-data`). With no speaker, a program that waits for the end of
+  a sound may wait for ever. Not tried.
+
 ## Patches to v86
 
 A patch is a generic fix, goes in its own commit, comes with a test and is listed here.
@@ -188,21 +204,23 @@ A patch is a generic fix, goes in its own commit, comes with a test and is liste
 
 ## Next step
 
-Phase 2: the web shell, from `pce_MAC`. First piece: a page that runs the machine in a
-worker, with screen (text and graphics), keyboard, mouse and a floppy and hard disk from
-a file. Text modes need a renderer: the machine gives text rows and graphics pixels only.
+1. **Sound** (PC speaker and Sound Blaster digital), then FM (finding 2). The user's
+   choice of priority.
+2. The disk library with revisions, snapshots in the page, automation and MCP, sync, as
+   in `pce_MAC` (see `PORTING.md` there).
 
-Open: FM sound (finding 2); which system the page starts with (FreeDOS in the site means
-to publish its license and sources); hard disks larger than memory allows (a snapshot
-and each read copy the whole disk).
+Open: which system the page starts with (FreeDOS in the site means to publish its
+license and sources); hard disks larger than memory allows (a snapshot and each read
+copy the whole disk).
 
 ## Not verified
 
-- Windows 3.11 (needs the user's disks).
-- DOS games: speed, sound, graphics modes other than mode 13h.
-- Sound output of any kind: the machine runs with the speaker off.
-- The machine wrapper in a browser (it is tested in Node only).
+- Windows 3.11 (needs the user's disks). Installing MS-DOS or FreeDOS on the hard disk.
+- DOS games: speed, graphics modes other than mode 13h.
+- Sound of any kind.
+- The mouse in the page (Pointer Lock); the machine's mouse is tested in Node.
 - CD-ROM, second floppy drive, a snapshot with a large hard disk.
+- Firefox and Safari.
 
 ## Build tools (checked 2026-12-12, Linux Mint 22.3)
 

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v86_PC</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>v86_PC</h1>
+  <label class="file">Floppy A <input type="file" id="floppy" accept=".img,.ima,.flp,.vfd"></label>
+  <label class="file">Hard disk <input type="file" id="harddisk" accept=".img,.hdd,.raw"></label>
+  <label class="file">CD-ROM <input type="file" id="cdrom" accept=".iso"></label>
+  <label>New disk
+    <select id="blank">
+      <option value="0">none</option><option value="64">64 MB</option><option value="256">256 MB</option>
+    </select>
+  </label>
+  <label>Speed
+    <select id="mips">
+      <option value="4">286 (4 MIPS)</option><option value="10">386 (10 MIPS)</option>
+      <option value="25">486 (25 MIPS)</option><option value="50" selected>fast (50 MIPS)</option>
+      <option value="150">fastest (150 MIPS)</option>
+    </select>
+  </label>
+  <label>Memory
+    <select id="memory">
+      <option value="4">4 MB</option><option value="16">16 MB</option>
+      <option value="32" selected>32 MB</option><option value="64">64 MB</option>
+    </select>
+  </label>
+  <button id="start">Start</button>
+  <button id="pause" disabled>Pause</button>
+  <button id="eject" disabled>Eject A</button>
+  <button id="savefloppy" disabled>Download floppy</button>
+  <button id="savedisk" disabled>Download hard disk</button>
+</header>
+<p id="status" role="status">Choose a floppy, a hard disk or a CD-ROM, then press Start.</p>
+<main><canvas id="screen" width="720" height="400" tabindex="0"></canvas></main>
+<p class="help">Click the screen to use the mouse. Press Esc to release it. There is no sound yet. Nothing is stored: download your disks before you close the page.</p>
+<script src="js/core/keymap.js"></script>
+<script src="js/app/ui.js"></script>
+</body>
+</html>

@@ -4,8 +4,9 @@ A PC emulator for the browser, for DOS games and programs on a 386 and later, fo
 example Windows 3.11. The core is [v86](https://github.com/copy/v86), compiled to
 WebAssembly.
 
-**Status:** the core works as a library, with tests in Node. There is no web page yet.
-See `implementation/NOTES.md`.
+**Status:** a first web page boots disks you choose: screen, keyboard, mouse, floppy,
+hard disk and CD-ROM. There is no sound yet, and nothing is stored in the browser. See
+`implementation/NOTES.md`.
 
 ## Build
 
@@ -20,11 +21,22 @@ scripts/build-core.sh                         # about 1 minute -> build/out/
 The first build downloads Closure Compiler from Maven (v86's Makefile does it).
 `NODE_DIR=/path/to/node/bin` chooses another Node.
 
+## Run the page
+
+```bash
+node scripts/serve.js            # http://127.0.0.1:8080/
+```
+
+Choose a bootable floppy, hard disk or CD-ROM image and press **Start**. To install
+MS-DOS, choose its first floppy and a new hard disk, and insert the next floppies with
+"Floppy A" while the PC runs. Download the hard disk before you close the page.
+
 ## Test
 
 ```bash
-node tests/scripts/build.test.js
+for t in build keymap serve; do node tests/scripts/$t.test.js || break; done
 node tests/core/machine.test.js               # --only=<part of a name> runs one test
+node tests/browser/browser.test.js            # needs Chrome or Chromium
 ```
 
 ## Use the core from Node

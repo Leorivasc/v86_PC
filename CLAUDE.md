@@ -52,10 +52,11 @@ from the repo root.
 
 | Suite | Command | Time |
 |---|---|---|
-| Build scripts (2 tests) | `node tests/scripts/build.test.js` | seconds |
-| Machine in Node (20 tests) | `node tests/core/machine.test.js` | ~20 s |
+| Scripts and key map (3 files) | `for t in build keymap serve; do node tests/scripts/$t.test.js \|\| exit 1; done` | seconds |
+| Machine in Node (21 tests) | `node tests/core/machine.test.js` | ~20 s |
+| Page in real Chrome (8 tests) | `node tests/browser/browser.test.js` | ~30 s |
 
-- **One test:** `--only=<part of its name>` (machine suite).
+- **One test:** `--only=<part of its name>` (machine and browser suites).
 - **Everything:** run the suites above in order; stop at the first failure.
 - Add new suites to this table.
 

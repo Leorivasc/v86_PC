@@ -14,6 +14,24 @@ test("a boot sector runs and writes to the text screen", async () => {
   assert.equal(machine.screenPixels(), null);
 });
 
+test("a text mode is drawn with the VGA font and the colors", async () => {
+  const machine = await boot({ floppyA: sectors.print("I") });
+  await waitFor(machine, () => firstLine(machine) === "I");
+  await machine.stepFrames(2);
+  const picture = machine.display();
+  assert.deepEqual([picture.width, picture.height], [720, 400]);
+  const lit = (left, right) => {
+    let count = 0;
+    for (let y = 0; y < 16; y++) {
+      for (let x = left; x < right; x++) if (picture.rgba[(y * picture.width + x) * 4] === 168) count++;
+    }
+    return count / ((right - left) * 16);
+  };
+  // "I" is light gray on black; the next cell is empty.
+  assert.ok(lit(0, 9) > 0.15 && lit(0, 9) < 0.6, "character cell: " + lit(0, 9));
+  assert.equal(lit(9, 18), 0);
+});
+
 test("keys reach the BIOS", async () => {
   const machine = await boot({ floppyA: sectors.echo() });
   await waitFor(machine, () => machine.screenText().join("").includes("Booting from Floppy"));

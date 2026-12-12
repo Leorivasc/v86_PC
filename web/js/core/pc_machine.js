@@ -12,6 +12,9 @@
 (function (root) {
   "use strict";
 
+  const TextScreen = typeof module !== "undefined" && module.exports
+    ? require("./text_screen.js") : root.V86_PCTextScreen;
+
   const DEFAULT_MIPS = 50;
   const DEFAULT_MEMORY_MB = 32;
   const DEFAULT_TIME = Date.UTC(1994, 0, 1);
@@ -172,6 +175,23 @@
         setSize(width, height, virtualWidth, virtualHeight);
       };
       screen.update_buffer = (layers) => { for (const layer of layers) this.blit(layer); };
+      this.watchText(screen);
+    }
+
+    // Keeps the text cells and the font, to draw the text modes.
+    watchText(screen) {
+      const text = this.text = TextScreen.create();
+      const also = (name, listener) => {
+        const original = screen[name];
+        screen[name] = function (...args) { listener(...args); return original.apply(this, args); };
+      };
+      also("set_size_text", (columns, rows) => text.setSize(columns, rows));
+      also("put_char", (...args) => text.putChar(...args));
+      also("set_font_bitmap", (height, width9, widthDouble, copy8th, bitmap) =>
+        text.setFont(height, width9, widthDouble, copy8th, bitmap));
+      also("set_font_page", (page) => text.setFontPage(page));
+      also("update_cursor", (row, column) => text.setCursor(row, column));
+      also("update_cursor_scanline", (start, end, on) => text.setCursorShape(start, end, on));
     }
 
     blit(layer) {
@@ -202,6 +222,8 @@
           runTimers();
           await null; // lets the core put a new JIT module in place
         }
+        // As a monitor does: draws a graphics mode and moves the retrace bits.
+        this.cpu.devices.vga.screen_fill_buffer();
         this.frameCount++;
       } finally {
         this.busy = false;
@@ -223,9 +245,12 @@
 
     // The pixels of a graphics mode (RGBA), or null in text modes.
     screenPixels() {
-      if (!this.graphical) return null;
-      this.cpu.devices.vga.screen_fill_buffer();
-      return this.picture;
+      return this.graphical ? this.picture : null;
+    }
+
+    // What a monitor shows now, in every mode: {width, height, rgba}.
+    display() {
+      return this.graphical ? this.picture : this.text.picture();
     }
 
     // PS/2 set 1 scan codes, for example [0x1c, 0x9c] is Enter down and up.
