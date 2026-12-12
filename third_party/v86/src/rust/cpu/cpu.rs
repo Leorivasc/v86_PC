@@ -299,7 +299,7 @@ pub static mut cpuid_level: u32 = 0x16;
 
 pub static mut jit_block_boundary: bool = false;
 
-const TSC_ENABLE_IMPRECISE_BROWSER_WORKAROUND: bool = true;
+const TSC_ENABLE_IMPRECISE_BROWSER_WORKAROUND: bool = false;
 
 #[cfg(debug_assertions)]
 const TSC_VERBOSE_LOGGING: bool = false;
