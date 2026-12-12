@@ -1,0 +1,321 @@
+// V86_PCMachine: one PC, stepped by the caller, with a virtual clock.
+// Runs in a browser, a worker and Node. The core is V86_PCCoreFactory
+// (build/out/v86_pc_core.js).
+//
+// Time: the clock of the machine follows the instructions that it runs
+// (`mips` million instructions are one second). So the same start and the same input
+// give the same state, and `mips` sets the speed of the CPU.
+//
+// After loadState the JIT of the core can end a time slice at another instruction than
+// before, so the run can differ a little. Two ways to get an exact repeat: load the
+// state into a new machine, or create the machine with `jit: false` (slow).
+(function (root) {
+  "use strict";
+
+  const DEFAULT_MIPS = 50;
+  const DEFAULT_MEMORY_MB = 32;
+  const DEFAULT_TIME = Date.UTC(1994, 0, 1);
+  const FRAMES_PER_SECOND = 60;
+  const FLOPPY_SIZES = [163840, 184320, 327680, 368640, 737280, 1228800, 1474560, 2949120];
+
+  const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  // v86 compiles the modules of its JIT "in the background". When a module is ready
+  // changes where a time slice of the CPU ends, so the same run could differ. Compile
+  // at once instead: the module is in place at the next step, every time.
+  const compileAtOnce = {
+    Module: WebAssembly.Module,
+    Instance: WebAssembly.Instance,
+    Table: WebAssembly.Table,
+    instantiate(code, imports) {
+      try {
+        const module = new WebAssembly.Module(code);
+        return Promise.resolve({ module, instance: new WebAssembly.Instance(module, imports) });
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    },
+  };
+
+  function toArrayBuffer(bytes) {
+    // Always a copy: v86 writes to disk buffers in place.
+    const u8 = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes;
+    return u8.slice().buffer;
+  }
+
+  function checkFloppy(bytes) {
+    if (!FLOPPY_SIZES.includes(bytes.byteLength)) {
+      throw new Error("Not a floppy image: " + bytes.byteLength + " bytes.");
+    }
+  }
+
+  function checkDrive(drive) {
+    if (drive !== 0 && drive !== 1) throw new Error("Unknown floppy drive: " + drive);
+  }
+
+  // The clock, timers and random numbers that the core sees.
+  function createHost(options) {
+    const clock = { instructions: 0, idleMs: 0, last: 0, cpu: null };
+    const perMs = options.mips * 1000;
+    const timers = [];
+    let seed = 0x2545f491;
+
+    let view = null;
+    clock.counter = function () {
+      // The view is empty after the core's memory grows: make it again.
+      if (!view || view.length === 0) {
+        view = new Uint32Array(clock.cpu.wasm_memory.buffer, clock.cpu.instruction_counter.byteOffset, 1);
+      }
+      return view[0];
+    };
+    clock.now = function () {
+      if (clock.cpu) {
+        const counter = clock.counter();
+        clock.instructions += (counter - clock.last) >>> 0;
+        clock.last = counter;
+      }
+      return clock.instructions / perMs + clock.idleMs;
+    };
+    const epoch = options.time;
+    const dateNow = () => epoch + Math.floor(clock.now());
+    class VirtualDate extends Date {
+      constructor(...args) { if (args.length) super(...args); else super(dateNow()); }
+      static now() { return dateNow(); }
+    }
+
+    const env = {
+      performance: { now: () => clock.now() },
+      Date: VirtualDate,
+      // v86 only needs "later": timers run in order between two steps of the CPU.
+      setTimeout: (fn, ms, ...args) => { timers.push(() => fn(...args)); return timers.length; },
+      clearTimeout: () => {},
+      crypto: {
+        getRandomValues(array) {
+          for (let i = 0; i < array.length; i++) {
+            seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+            array[i] = seed;
+          }
+          return array;
+        },
+      },
+      ImageData: class {
+        constructor(data, width, height) { this.data = data; this.width = width; this.height = height; }
+      },
+      console: options.console || console,
+      WebAssembly: compileAtOnce,
+    };
+    const runTimers = () => { while (timers.length) timers.shift()(); };
+    return { clock, env, runTimers, timers };
+  }
+
+  async function create(options) {
+    const settings = Object.assign({ mips: DEFAULT_MIPS, memoryMB: DEFAULT_MEMORY_MB, time: DEFAULT_TIME }, options);
+    for (const name of ["coreFactory", "wasm", "bios", "vgaBios"]) {
+      if (!settings[name]) throw new Error("Missing option: " + name);
+    }
+    if (!(settings.mips > 0)) throw new Error("mips must be more than 0.");
+    for (const name of ["floppyA", "floppyB"]) if (settings[name]) checkFloppy(settings[name]);
+
+    const host = createHost(settings);
+    const V86 = settings.coreFactory(host.env);
+    const wasm = settings.wasm;
+    const config = {
+      wasm_fn: async (imports) => (await WebAssembly.instantiate(wasm, imports)).instance.exports,
+      bios: { buffer: toArrayBuffer(settings.bios) },
+      vga_bios: { buffer: toArrayBuffer(settings.vgaBios) },
+      memory_size: settings.memoryMB * 1024 * 1024,
+      vga_memory_size: 2 * 1024 * 1024,
+      autostart: false,
+      disable_speaker: true,
+      disable_keyboard: true,
+      disable_mouse: true,
+      disable_jit: settings.jit === false,
+    };
+    if (settings.floppyA) config.fda = { buffer: toArrayBuffer(settings.floppyA) };
+    if (settings.floppyB) config.fdb = { buffer: toArrayBuffer(settings.floppyB) };
+    if (settings.hardDisk) config.hda = { buffer: toArrayBuffer(settings.hardDisk) };
+    if (settings.cdrom) config.cdrom = { buffer: toArrayBuffer(settings.cdrom) };
+
+    const emulator = new V86(config);
+    let loaded = false;
+    emulator.add_listener("emulator-loaded", () => { loaded = true; });
+    for (let turn = 0; !loaded; turn++) {
+      host.runTimers();
+      await nextTurn();
+      if (turn > 10000) throw new Error("The core did not start.");
+    }
+    return new Machine(emulator, host, config.hda ? config.hda.buffer : null);
+  }
+
+  class Machine {
+    constructor(emulator, host, hardDisk) {
+      this.emulator = emulator;
+      this.host = host;
+      this.cpu = emulator.v86.cpu;
+      this.hardDisk = hardDisk;
+      this.frameCount = 0;
+      this.busy = false;
+      this.buttons = 0;
+      host.clock.cpu = this.cpu;
+      host.clock.last = host.clock.counter();
+
+      // Keep the pixels that the VGA draws in graphics modes.
+      this.picture = { width: 0, height: 0, rgba: new Uint8ClampedArray(0) };
+      const screen = emulator.screen_adapter;
+      const setMode = screen.set_mode, setSize = screen.set_size_graphical;
+      this.graphical = false;
+      screen.set_mode = (graphical) => { this.graphical = graphical; setMode(graphical); };
+      screen.set_size_graphical = (width, height, virtualWidth, virtualHeight) => {
+        if (width !== this.picture.width || height !== this.picture.height) {
+          this.picture = { width, height, rgba: new Uint8ClampedArray(width * height * 4) };
+        }
+        setSize(width, height, virtualWidth, virtualHeight);
+      };
+      screen.update_buffer = (layers) => { for (const layer of layers) this.blit(layer); };
+    }
+
+    blit(layer) {
+      const { width, height, rgba } = this.picture;
+      const source = layer.image_data.data;
+      const columns = Math.min(layer.buffer_width, width - layer.screen_x);
+      const skip = Math.max(0, -layer.screen_x);
+      for (let row = 0; row < layer.buffer_height; row++) {
+        const y = layer.screen_y + row;
+        if (y < 0 || y >= height || columns <= skip) continue;
+        const from = ((layer.buffer_y + row) * layer.image_data.width + layer.buffer_x + skip) * 4;
+        rgba.set(source.subarray(from, from + (columns - skip) * 4), (y * width + layer.screen_x + skip) * 4);
+      }
+    }
+
+    // Runs 1/60 s of the machine's time.
+    async stepFrame() {
+      if (this.busy) throw new Error("The machine is already running a step.");
+      this.busy = true;
+      try {
+        const { clock, runTimers } = this.host;
+        const end = (this.frameCount + 1) * 1000 / FRAMES_PER_SECOND;
+        runTimers();
+        while (clock.now() < end) {
+          const wait = this.cpu.main_loop();
+          // A halted CPU runs no instructions: move the clock to the next event.
+          if (this.cpu.in_hlt[0]) clock.idleMs += Math.max(0.05, Math.min(wait, end - clock.now()));
+          runTimers();
+          await null; // lets the core put a new JIT module in place
+        }
+        this.frameCount++;
+      } finally {
+        this.busy = false;
+      }
+    }
+
+    async stepFrames(count) {
+      for (let i = 0; i < count; i++) await this.stepFrame();
+    }
+
+    // Emulated time since the start, in milliseconds.
+    time() { return this.host.clock.now(); }
+
+    // The rows of the text screen. Empty in graphics modes.
+    screenText() {
+      if (this.graphical) return [];
+      return this.emulator.screen_adapter.get_text_screen().map((row) => row.trimEnd());
+    }
+
+    // The pixels of a graphics mode (RGBA), or null in text modes.
+    screenPixels() {
+      if (!this.graphical) return null;
+      this.cpu.devices.vga.screen_fill_buffer();
+      return this.picture;
+    }
+
+    // PS/2 set 1 scan codes, for example [0x1c, 0x9c] is Enter down and up.
+    sendScancodes(codes) {
+      for (const code of codes) this.emulator.bus.send("keyboard-code", code);
+    }
+
+    // Relative motion (down is positive) and the buttons: bit 0 left, 1 right, 2 middle.
+    mouse(dx, dy, buttons) {
+      // A click message always sends a packet: send it only for a change.
+      if (buttons !== this.buttons) {
+        this.buttons = buttons;
+        this.emulator.bus.send("mouse-click", [!!(buttons & 1), !!(buttons & 4), !!(buttons & 2)]);
+      }
+      if (dx || dy) this.emulator.bus.send("mouse-delta", [dx, -dy]);
+    }
+
+    drive(drive) {
+      checkDrive(drive);
+      return this.cpu.devices.fdc.drives[drive];
+    }
+
+    insertFloppy(drive, bytes) {
+      const device = this.drive(drive);
+      checkFloppy(bytes);
+      if (device.buffer) throw new Error("The drive has a floppy.");
+      const buffer = toArrayBuffer(bytes);
+      if (drive === 0) this.emulator.set_fda({ buffer }); else this.emulator.set_fdb({ buffer });
+      this.host.runTimers();
+    }
+
+    ejectFloppy(drive) {
+      this.drive(drive).eject_disk();
+    }
+
+    // The floppy as it is now, or null for an empty drive.
+    readFloppy(drive) {
+      const buffer = this.drive(drive).buffer;
+      return buffer ? new Uint8Array(buffer.buffer).slice() : null;
+    }
+
+    // The hard disk as it is now, or null without one.
+    readHardDisk() {
+      return this.hardDisk ? new Uint8Array(this.hardDisk).slice() : null;
+    }
+
+    // The state of the machine. Load it into a machine with the same memory and disks.
+    async saveState() {
+      const { clock } = this.host;
+      clock.now();
+      const state = await this.emulator.save_state();
+      return {
+        state,
+        frameCount: this.frameCount,
+        instructions: clock.instructions,
+        idleMs: clock.idleMs,
+      };
+    }
+
+    async loadState(snapshot) {
+      const { clock, timers } = this.host;
+      // The clock must be set first: v86 reads it while it restores.
+      clock.instructions = snapshot.instructions;
+      clock.idleMs = snapshot.idleMs;
+      clock.last = clock.counter();
+      this.frameCount = snapshot.frameCount;
+      timers.length = 0;
+      await this.emulator.restore_state(snapshot.state);
+    }
+
+    // FNV-1a of the RAM and the CPU registers.
+    stateHash() {
+      const memory = new Uint8Array(this.cpu.wasm_memory.buffer, this.cpu.mem8.byteOffset, this.cpu.mem8.length);
+      let hash = 0x811c9dc5;
+      const add = (value) => { hash = Math.imul(hash ^ value, 0x01000193) >>> 0; };
+      for (let i = 0; i < memory.length; i++) add(memory[i]);
+      for (const register of this.cpu.reg32) add(register);
+      add(this.cpu.instruction_pointer[0]);
+      return hash.toString(16).padStart(8, "0");
+    }
+
+    peek8(address) { return this.cpu.mem8[address]; }
+
+    async destroy() {
+      this.host.clock.cpu = null;
+      await this.emulator.destroy();
+    }
+  }
+
+  const api = { create, DEFAULT_MIPS, DEFAULT_MEMORY_MB, DEFAULT_TIME, FRAMES_PER_SECOND, FLOPPY_SIZES };
+  root.V86_PCMachine = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);

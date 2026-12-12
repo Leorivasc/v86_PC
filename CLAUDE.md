@@ -8,8 +8,6 @@ WebDAV sync, automation). The core is v86.
 Read `implementation/NOTES.md` before planning and update it after every improvement. It
 has the status, the decisions, the open questions and the next step.
 
-There is no code yet.
-
 ## Project rules
 
 - **Everything that goes into the repository is in English**: documentation, UI
@@ -48,8 +46,18 @@ There is no code yet.
 
 ## Project commands
 
-None yet. Add a table here (suite, command, time) as each suite appears, and say what
-the build needs. Run everything from the repo root.
+Prerequisite: the core must be built (`scripts/build-core.sh`, about 1 minute; it needs
+Rust with the WASM target, clang, Java, make and Node; see `README.md`). Run everything
+from the repo root.
+
+| Suite | Command | Time |
+|---|---|---|
+| Build scripts (2 tests) | `node tests/scripts/build.test.js` | seconds |
+| Machine in Node (20 tests) | `node tests/core/machine.test.js` | ~20 s |
+
+- **One test:** `--only=<part of its name>` (machine suite).
+- **Everything:** run the suites above in order; stop at the first failure.
+- Add new suites to this table.
 
 If commands don't work or tests are missing, tell me instead of guessing.
 
@@ -90,7 +98,7 @@ If commands don't work or tests are missing, tell me instead of guessing.
   core to test the core.
 - Make sure the test **can fail**: break the code on purpose, or check the opposite case.
 - Machine tests are deterministic: advance emulated time, never `setTimeout`/real time,
-  and use a fixed clock. Whether v86 allows this is not verified yet (phase 0).
+  and use a fixed clock. `V86_PCMachine` does this; after `loadState` see its header.
 - Screens are checked with pixel ratios in regions, not with exact hashes of the
   picture, so that a core update does not break every test.
 - Browser tests: wait for the event or state you need, don't read state right after an

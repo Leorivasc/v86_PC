@@ -1,0 +1,210 @@
+"use strict";
+// V86_PCMachine with the real core, in Node.
+
+const assert = require("node:assert/strict");
+const sectors = require("./boot_sectors.js");
+const { test, run, boot, waitFor, coreFiles, PCMachine } = require("./harness.js");
+
+const firstLine = (machine) => machine.screenText()[0] || "";
+const bytesAt = (machine, address, count) => Array.from({ length: count }, (_, i) => machine.peek8(address + i));
+
+test("a boot sector runs and writes to the text screen", async () => {
+  const machine = await boot({ floppyA: sectors.print("V86_PC OK") });
+  await waitFor(machine, () => firstLine(machine) === "V86_PC OK");
+  assert.equal(machine.screenPixels(), null);
+});
+
+test("keys reach the BIOS", async () => {
+  const machine = await boot({ floppyA: sectors.echo() });
+  await waitFor(machine, () => machine.screenText().join("").includes("Booting from Floppy"));
+  await machine.stepFrames(30);
+  machine.sendScancodes([0x23, 0xa3, 0x17, 0x97]); // h, i
+  await waitFor(machine, () => machine.screenText().join("\n").includes("hi"), 120);
+});
+
+test("a program enters 32-bit protected mode and writes above 1 MB", async () => {
+  const machine = await boot({ floppyA: sectors.protectedMode() });
+  await waitFor(machine, () => machine.peek8(0x100004) === 0xf0);
+  assert.deepEqual(bytesAt(machine, 0x100000, 8), [0x78, 0x56, 0x34, 0x12, 0xf0, 0xac, 0x68, 0x24]);
+});
+
+test("a VGA graphics mode gives pixels", async () => {
+  const machine = await boot({ floppyA: sectors.halfWhite() });
+  const pixel = (p, x, y) => Array.from(p.rgba.subarray((y * p.width + x) * 4, (y * p.width + x) * 4 + 3));
+  await waitFor(machine, () => {
+    const p = machine.screenPixels();
+    return !!p && p.width === 320 && pixel(p, 10, 10)[0] === 255;
+  });
+  const picture = machine.screenPixels();
+  assert.deepEqual([picture.width, picture.height], [320, 200]);
+  assert.deepEqual(pixel(picture, 319, 99), [255, 255, 255]);
+  assert.deepEqual(pixel(picture, 0, 100), [0, 0, 0]);
+  assert.deepEqual(machine.screenText(), []);
+});
+
+test("the BIOS clock starts at the given time", async () => {
+  const machine = await boot({ floppyA: sectors.clockDate(), time: Date.UTC(1992, 3, 6, 12) });
+  await waitFor(machine, () => machine.peek8(0x501) !== 0);
+  assert.deepEqual(bytesAt(machine, 0x500, 4), [0x92, 0x19, 0x06, 0x04]);
+});
+
+test("the machine does not change the host's clock", async () => {
+  const before = Date.now();
+  const machine = await boot({ floppyA: sectors.print("x"), time: Date.UTC(1990, 0, 1) });
+  await machine.stepFrames(10);
+  assert.ok(Date.now() >= before && Date.now() - before < 60000);
+});
+
+test("the same start and the same input give the same state", async () => {
+  const hashes = [];
+  for (const codes of [[0x23, 0xa3], [0x23, 0xa3], [0x17, 0x97]]) {
+    const machine = await boot({ floppyA: sectors.echo() });
+    await machine.stepFrames(400);
+    machine.sendScancodes(codes);
+    await machine.stepFrames(30);
+    hashes.push(machine.stateHash());
+  }
+  assert.equal(hashes[0], hashes[1]);
+  assert.notEqual(hashes[0], hashes[2]);
+});
+
+test("mips sets how many instructions one frame runs", async () => {
+  const counts = [];
+  for (const mips of [6, 24]) {
+    // An endless loop: inc ax; jmp
+    const machine = await boot({ floppyA: sectors.floppy([0x40, 0xeb, 0xfd]), mips });
+    await machine.stepFrames(400);
+    const before = machine.host.clock.instructions;
+    await machine.stepFrames(60);
+    counts.push(machine.host.clock.instructions - before);
+  }
+  // 60 frames are one second. One step of the core can pass the end by about 100 000.
+  assert.ok(Math.abs(counts[0] - 6e6) < 3e5, "6 MIPS ran " + counts[0]);
+  assert.ok(Math.abs(counts[1] - 24e6) < 3e5, "24 MIPS ran " + counts[1]);
+});
+
+test("a saved state goes back and then repeats the same run", async () => {
+  const machine = await boot({ floppyA: sectors.echo() });
+  await machine.stepFrames(400);
+  const snapshot = await machine.saveState();
+  const saved = machine.stateHash();
+  const play = async () => {
+    machine.sendScancodes([0x23, 0xa3]);
+    await machine.stepFrames(60);
+    return machine.stateHash();
+  };
+  const first = await play();
+  assert.notEqual(first, saved);
+  await machine.loadState(snapshot);
+  assert.equal(machine.stateHash(), saved);
+  assert.equal(await play(), first);
+});
+
+test("a saved state brings the machine's time back", async () => {
+  const machine = await boot({ floppyA: sectors.timeStamp() });
+  await machine.stepFrames(100);
+  const snapshot = await machine.saveState();
+  const time = machine.time(), hash = machine.stateHash();
+  await machine.stepFrames(10);
+  await machine.loadState(snapshot);
+  assert.equal(machine.time(), time);
+  assert.equal(machine.stateHash(), hash);
+  await machine.stepFrames(1);
+  assert.ok(machine.time() > time, "the machine runs on");
+});
+
+// A program that reads the CPU's cycle counter shows any change in the timing.
+async function runFrom(snapshot, options) {
+  const machine = await boot(options);
+  await machine.loadState(snapshot);
+  await machine.stepFrames(10);
+  return machine.stateHash();
+}
+
+test("a saved state gives the same run in every new machine", async () => {
+  const options = { floppyA: sectors.timeStamp() };
+  const machine = await boot(options);
+  await machine.stepFrames(100);
+  const snapshot = await machine.saveState();
+  assert.equal(await runFrom(snapshot, options), await runFrom(snapshot, options));
+});
+
+test("without the JIT a loaded state repeats the original run exactly", async () => {
+  const machine = await boot({ floppyA: sectors.timeStamp(), jit: false });
+  await machine.stepFrames(100);
+  const snapshot = await machine.saveState();
+  await machine.stepFrames(10);
+  const first = machine.stateHash();
+  for (let i = 0; i < 2; i++) {
+    await machine.loadState(snapshot);
+    await machine.stepFrames(10);
+    assert.equal(machine.stateHash(), first);
+  }
+});
+
+test("a program that reads the time gives the same state in two machines", async () => {
+  const hashes = [];
+  for (let i = 0; i < 2; i++) {
+    const machine = await boot({ floppyA: sectors.timeStamp() });
+    await machine.stepFrames(200);
+    hashes.push(machine.stateHash());
+  }
+  assert.equal(hashes[0], hashes[1]);
+});
+
+test("the guest writes to the floppy and the host reads it back", async () => {
+  const image = sectors.writeSector(0);
+  const machine = await boot({ floppyA: image });
+  await waitFor(machine, () => machine.readFloppy(0)[512 + 510] === 0x55);
+  assert.deepEqual(machine.readFloppy(0).subarray(512, 1024), image.subarray(0, 512));
+  assert.equal(image[512 + 510], 0, "the caller's image must not change");
+});
+
+test("the guest writes to the hard disk and the host reads it back", async () => {
+  const image = sectors.writeSector(0x80);
+  const machine = await boot({ floppyA: image, hardDisk: new Uint8Array(4 * 1024 * 1024) });
+  await waitFor(machine, () => machine.readHardDisk()[512 + 510] === 0x55);
+  assert.deepEqual(machine.readHardDisk().subarray(512, 1024), image.subarray(0, 512));
+});
+
+test("a machine without a hard disk has none to read", async () => {
+  const machine = await boot({});
+  assert.equal(machine.readHardDisk(), null);
+});
+
+test("floppies go in and out of a drive", async () => {
+  const machine = await boot({});
+  assert.equal(machine.readFloppy(0), null);
+  const image = sectors.print("A");
+  machine.insertFloppy(0, image);
+  assert.deepEqual(machine.readFloppy(0), image);
+  assert.throws(() => machine.insertFloppy(0, image), /has a floppy/);
+  machine.ejectFloppy(0);
+  assert.equal(machine.readFloppy(0), null);
+});
+
+test("wrong floppy sizes and drives are refused", async () => {
+  const machine = await boot({});
+  assert.throws(() => machine.insertFloppy(0, new Uint8Array(1000)), /Not a floppy image: 1000 bytes/);
+  assert.throws(() => machine.insertFloppy(2, sectors.print("A")), /Unknown floppy drive: 2/);
+  await assert.rejects(PCMachine.create(Object.assign(coreFiles(), { floppyA: new Uint8Array(0) })), /Not a floppy image/);
+});
+
+test("creation needs the core files and a speed above zero", async () => {
+  await assert.rejects(PCMachine.create({}), /Missing option: coreFactory/);
+  await assert.rejects(PCMachine.create(Object.assign(coreFiles(), { bios: null })), /Missing option: bios/);
+  await assert.rejects(PCMachine.create(Object.assign(coreFiles(), { mips: 0 })), /mips/);
+});
+
+test("the mouse sends movement and buttons to the PS/2 port", async () => {
+  const machine = await boot({ floppyA: sectors.mouseBytes() });
+  await waitFor(machine, () => machine.peek8(0x500) === 0xfa); // the mouse says "ready"
+  machine.mouse(10, 5, 0); // right 10, down 5
+  await machine.stepFrames(5);
+  assert.deepEqual(bytesAt(machine, 0x501, 3), [0x28, 10, 0xfb]);
+  machine.mouse(0, 0, 1); // left button down
+  await machine.stepFrames(5);
+  assert.deepEqual(bytesAt(machine, 0x504, 3), [0x09, 0, 0]);
+});
+
+run();

@@ -8,11 +8,11 @@ writes in Spanish).
 
 ## Status (2026-12-12)
 
-- **Planning only. There is no code.** The folder was empty before these notes.
-  It has `CLAUDE.md`, `AGENTS.md` and this file, and is now a git repository.
-- Build tools for v86 are installed and checked (see "Build tools").
-- **Next step: phase 0 (feasibility test). It waits for the user's approval.** The user
-  asked to write these notes first.
+- **Phase 0 (feasibility): done.** v86 builds, boots FreeDOS in Node and in Chrome, and
+  can run repeatably (finding 1).
+- **Phase 1 (the core as a library): done.** `scripts/build-core.sh`,
+  `web/js/core/pc_machine.js`, 20 machine tests and 2 script tests.
+- **There is no web page yet.** Next: phase 2 (see "Next step").
 
 ## Goal (from the user)
 
@@ -78,10 +78,9 @@ history.
 | DOSBox | GPL v2 | Very good for DOS games | Not a full PC; large C++ code tied to SDL |
 | 86Box / PCem | GPL v2 | Accurate period hardware | Heavy, needs original BIOS files, probably slow in a browser |
 
-## v86: what is known
+## v86: what its README says
 
-Source: the README at <https://github.com/copy/v86>, read on 2026-12-12. **Nothing here
-was run or measured yet.**
+Source: the README at <https://github.com/copy/v86>, read on 2026-12-12. What was measured is in "Findings".
 
 - **License:** BSD 2-clause. `src/floppy.js/` has parts from QEMU under MIT. Also
   `lib/softfloat` and `lib/zstd` with their own licenses. BSD-2 is compatible with GPL v2.
@@ -120,13 +119,13 @@ was run or measured yet.**
 
 ## Risks
 
-| Risk | Effect | How to check |
-|---|---|---|
-| Speed of old games | v86 runs as fast as it can; some games from the 1980s run too fast. A speed limiter may be needed. | Phase 0: run an old game. |
-| FM (AdLib) music | Claude's memory says that v86 does not synthesize FM well. **Not verified.** Many DOS games use it. This is the largest concern. | Phase 0: play AdLib music. The user judges the sound by ear. |
-| Node and determinism | Tests and automation need the core in Node, with a fixed clock and repeatable runs. | Phase 0. |
-| Build tools | Clang 18 with Rust 1.98 is not tried yet. | Phase 0: build. |
-| Proprietary software | MS-DOS and Windows 3.11 are Microsoft's. | Never commit them, never put them in test fixtures, never download them. The user supplies them (in a folder ignored by git). |
+| Risk | State after phase 0 |
+|---|---|
+| Speed of old games | v86 runs much faster than a 386. `V86_PCMachine` has a `mips` option that sets the speed (default 50). Not tried with a game. |
+| FM (AdLib) music | **Confirmed: v86 makes no FM sound** (finding 2). |
+| Node and repeatable runs | **Solved** (finding 3). |
+| Build tools | **Solved:** Clang 18 and Rust 1.98 build v86. |
+| Proprietary software | MS-DOS and Windows 3.11 are Microsoft's. Never commit them, never put them in test fixtures, never download them. The user supplies them in `roms/user/`. |
 
 ## Plan
 
@@ -137,15 +136,73 @@ The same way as `pce_ST` and `pce_MAC`:
 2. The web shell, piece by piece: page; library and snapshots; automation and MCP; then
    sync, hard disks, on-screen keyboard and deployment.
 
-### Phase 0 steps (not started)
+## Findings
 
-1. Download the v86 source (with its BIOS files) from GitHub, and an official FreeDOS
-   image.
-2. Build it.
-3. Boot FreeDOS in Node and in the browser.
-4. Test whether the clock and the snapshots allow repeatable tests.
-5. Check AdLib music, speed, and the BIOS licenses.
-6. Windows 3.11 comes after, when the user gives the disks.
+### 1. Feasibility (2026-12-12; done outside the repository)
+
+- v86 `3d290f2` builds with Clang 18, Rust 1.98 and Java 21 in about 45 s.
+- FreeDOS 1.4 (official floppy edition, SHA-256
+  `45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a`, not in the
+  repository) boots to its installer in Node and in headless Chrome (about 13 s).
+- Chrome: about 260 million instructions per second in a compute loop. A 386DX-33 does
+  about 10 million.
+- BIOS: SeaBIOS and VGABIOS, LGPL v3.
+
+### 2. No FM sound
+
+`src/sb16.js` stores the OPL (AdLib) registers, and nothing plays them.
+`src/browser/speaker.js` has two sources only: the PC speaker and the digital (DAC)
+output. Many DOS games use FM for music. It needs an OPL3 synthesizer. Candidates, from
+memory, licenses not checked: Nuked OPL3 (C, LGPL 2.1), DBOPL from DOSBox (GPL v2),
+ymfm (C++, BSD). Not started.
+
+### 3. How runs repeat (`web/js/core/pc_machine.js`)
+
+- `scripts/wrap-core.js` puts v86's library in a factory. The factory gives it local
+  `performance`, `Date`, `setTimeout`, `crypto`, `ImageData` and `WebAssembly`. No
+  global object changes and v86's source stays as it is.
+- **Virtual clock:** time = instructions / (`mips` x 1000) ms, plus the time that a
+  halted CPU waits. The host does not use v86's own run loop; it calls `cpu.main_loop()`.
+- **JIT:** the factory's `WebAssembly.instantiate` compiles at once. With the normal
+  (background) compile, the time when a module was ready could change a run. In a
+  browser, synchronous compile of a large module needs a worker.
+- **Read the instruction counter through a plain `Uint32Array`.** v86's own view is a
+  proxy; reading through it made a program that polls `rdtsc` run about 10 times slower.
+- **Two equal starts with equal input give equal state**, also with the JIT.
+- **After `loadState` with the JIT**, the run can differ a little from the original run:
+  v86 keeps counters of hot code that a snapshot does not have. Two loads into new
+  machines give the same run. With `jit: false` a loaded state repeats the original run
+  exactly; that mode runs about 68 million instructions per second (JIT: about 300).
+- When restoring, set the clock **before** `restore_state`: v86 reads it while it
+  restores.
+- Disk buffers: v86 writes into the `ArrayBuffer` that it gets. The machine copies every
+  image on the way in and on the way out.
+
+## Patches to v86
+
+A patch is a generic fix, goes in its own commit, comes with a test and is listed here.
+
+| Date | Files | What and why | Test |
+|---|---|---|---|
+| 2026-12-12 | `src/rust/cpu/cpu.rs` | `TSC_ENABLE_IMPRECISE_BROWSER_WORKAROUND = false`. The workaround for coarse browser clocks keeps the last `rdtsc` value in variables that a snapshot does not save, so a loaded state read other values. The virtual clock does not need it. | `machine.test.js`, "without the JIT a loaded state repeats the original run exactly" |
+
+## Next step
+
+Phase 2: the web shell, from `pce_MAC`. First piece: a page that runs the machine in a
+worker, with screen (text and graphics), keyboard, mouse and a floppy and hard disk from
+a file. Text modes need a renderer: the machine gives text rows and graphics pixels only.
+
+Open: FM sound (finding 2); which system the page starts with (FreeDOS in the site means
+to publish its license and sources); hard disks larger than memory allows (a snapshot
+and each read copy the whole disk).
+
+## Not verified
+
+- Windows 3.11 (needs the user's disks).
+- DOS games: speed, sound, graphics modes other than mode 13h.
+- Sound output of any kind: the machine runs with the speaker off.
+- The machine wrapper in a browser (it is tested in Node only).
+- CD-ROM, second floppy drive, a snapshot with a large hard disk.
 
 ## Build tools (checked 2026-12-12, Linux Mint 22.3)
 
@@ -177,8 +234,3 @@ project has a shell (ask the user first).
 On 2026-12-12 Claude read the `pce_MAC` notes, requirements, porting plan and core API,
 and the `CLAUDE.md` files of the three projects. Of `pce_ST` also the start of its README
 and the headings of its notes. Of `A8E` also part of its README.
-
-## Not verified
-
-Everything about v86 comes from its README or from memory. Nothing was downloaded, built
-or run.
