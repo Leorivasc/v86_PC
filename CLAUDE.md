@@ -52,7 +52,8 @@ from the repo root.
 
 | Suite | Command | Time |
 |---|---|---|
-| Scripts and key map (3 files) | `for t in build keymap serve; do node tests/scripts/$t.test.js \|\| exit 1; done` | seconds |
+| Disk library | `node tests/library/disk_library.test.js` | seconds |
+| Scripts and key map (4 files) | `for t in build build_dist keymap serve; do node tests/scripts/$t.test.js \|\| exit 1; done` | seconds |
 | Machine in Node (21 tests) | `node tests/core/machine.test.js` | ~20 s |
 | Page in real Chrome (8 tests) | `node tests/browser/browser.test.js` | ~30 s |
 

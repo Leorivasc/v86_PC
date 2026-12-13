@@ -1,0 +1,224 @@
+// The user's disks: floppies, hard disks and CDs, kept in IndexedDB. The page and the
+// worker both use this file.
+//
+// An entry is { id, name, kind, size, savedAt }; its bytes are stored in chunks of
+// CHUNK_BYTES. A chunk that is not stored is all zeros. So a running PC saves only the
+// chunks that it wrote, and a new empty disk takes no space. There is one copy of each
+// disk: "duplicate" keeps another one.
+//
+// The library also remembers which entry is in each drive ("floppy", "hdd", "cdrom").
+(function (root) {
+  "use strict";
+
+  const CHUNK_BYTES = 256 * 1024;
+  const MAX_BLANK_BYTES = 1024 * 1024 * 1024;
+  const KINDS = ["floppy", "hdd", "cdrom"];
+
+  const fail = (message) => new Error(message);
+  const chunkCountOf = (size) => Math.ceil(size / CHUNK_BYTES);
+
+  // ---- stores ----
+
+  function memoryStore() {
+    const entries = new Map(), chunks = new Map(), state = new Map();
+    return {
+      async all() { return Array.from(entries.values(), (e) => Object.assign({}, e)); },
+      async get(id) { return entries.has(id) ? Object.assign({}, entries.get(id)) : null; },
+      // Writes the entry and these chunks ([index, bytes]) in one step.
+      async put(entry, list) {
+        entries.set(entry.id, Object.assign({}, entry));
+        if (!chunks.has(entry.id)) chunks.set(entry.id, new Map());
+        for (const [index, bytes] of list || []) chunks.get(entry.id).set(index, bytes);
+      },
+      async remove(id) { entries.delete(id); chunks.delete(id); },
+      async eachChunk(id, visit) { for (const [index, bytes] of chunks.get(id) || []) visit(index, bytes); },
+      async getState(key) { return state.get(key); },
+      async setState(key, value) { state.set(key, value); },
+      chunkCount() { let n = 0; for (const c of chunks.values()) n += c.size; return n; },
+    };
+  }
+
+  function indexedStore(name) {
+    let opened = null;
+    const open = () => opened || (opened = new Promise((resolve, reject) => {
+      const request = root.indexedDB.open(name, 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("entries", { keyPath: "id" });
+        request.result.createObjectStore("chunks");
+        request.result.createObjectStore("state");
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }));
+    // Runs "action" in one transaction and resolves when it is committed.
+    async function run(stores, mode, action) {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(stores, mode);
+        const request = action(tx);
+        tx.oncomplete = () => resolve(request && request.result);
+        tx.onabort = tx.onerror = () => reject(tx.error || fail("The disk library could not be written."));
+      });
+    }
+    const range = (id) => root.IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]);
+    return {
+      all: () => run("entries", "readonly", (tx) => tx.objectStore("entries").getAll()),
+      get: (id) => run("entries", "readonly", (tx) => tx.objectStore("entries").get(id)).then((e) => e || null),
+      put: (entry, list) => run(["entries", "chunks"], "readwrite", (tx) => {
+        tx.objectStore("entries").put(entry);
+        for (const [index, bytes] of list || []) tx.objectStore("chunks").put(bytes, [entry.id, index]);
+      }),
+      remove: (id) => run(["entries", "chunks"], "readwrite", (tx) => {
+        tx.objectStore("entries").delete(id);
+        tx.objectStore("chunks").delete(range(id));
+      }),
+      eachChunk: (id, visit) => run("chunks", "readonly", (tx) => {
+        tx.objectStore("chunks").openCursor(range(id)).onsuccess = (event) => {
+          const cursor = event.target.result;
+          if (!cursor) return;
+          visit(cursor.key[1], cursor.value);
+          cursor.continue();
+        };
+      }),
+      getState: (key) => run("state", "readonly", (tx) => tx.objectStore("state").get(key)),
+      setState: (key, value) => run("state", "readwrite", (tx) => tx.objectStore("state").put(value, key)),
+    };
+  }
+
+  // ---- library ----
+
+  function create(options) {
+    const store = options.store;
+    const now = options.now || Date.now;
+    let serial = 0;
+    const newId = () => now().toString(36) + "-" + (serial++).toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+
+    async function get(id) {
+      const entry = await store.get(id);
+      if (!entry) throw fail("No such disk in the library.");
+      return entry;
+    }
+
+    async function list() {
+      const entries = await store.all();
+      return entries.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.name.localeCompare(b.name));
+    }
+
+    // "disk.img" -> "disk (2).img", "disk (3).img", ... until it is free.
+    async function freeName(wanted, except) {
+      const name = String(wanted || "").trim();
+      if (!name) throw fail("A disk needs a name.");
+      const taken = new Set((await store.all()).filter((e) => e.id !== except).map((e) => e.name));
+      const dot = name.lastIndexOf(".");
+      const base = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : "";
+      let candidate = name;
+      for (let n = 2; taken.has(candidate); n++) candidate = base + " (" + n + ")" + extension;
+      return candidate;
+    }
+
+    async function newEntry(kind, name, size) {
+      if (!KINDS.includes(kind)) throw fail("Unknown kind of disk: " + kind);
+      if (!(size > 0)) throw fail("The disk image is empty.");
+      return { id: newId(), name: await freeName(name), kind, size, savedAt: now() };
+    }
+
+    // The bytes of one chunk of a Uint8Array or a Blob, in a buffer of its own.
+    async function piece(source, index) {
+      const part = source.slice(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES);
+      return part.arrayBuffer ? new Uint8Array(await part.arrayBuffer()) : part;
+    }
+
+    async function add(kind, name, source) {
+      const size = source.size === undefined ? source.byteLength : source.size;
+      const entry = await newEntry(kind, name, size);
+      // A few chunks at a time, so that a large CD is not in memory twice. The entry gets
+      // its size last: an import that stops leaves no disk in the list.
+      try {
+        const count = chunkCountOf(size);
+        for (let first = 0; first < count; first += 16) {
+          const batch = [];
+          for (let i = first; i < Math.min(count, first + 16); i++) batch.push([i, await piece(source, i)]);
+          await store.put(Object.assign({}, entry, { incomplete: first + 16 < count }), batch);
+        }
+      } catch (error) {
+        await store.remove(entry.id).catch(() => {});
+        throw error;
+      }
+      return entry;
+    }
+
+    async function createBlank(name, size) {
+      if (size > MAX_BLANK_BYTES) throw fail("A new hard disk has at most 1 GB.");
+      const entry = await newEntry("hdd", name, size);
+      await store.put(entry, []);
+      return entry;
+    }
+
+    // Writes chunks of the whole image "bytes" (Uint8Array).
+    async function writeChunks(id, bytes, indices) {
+      const entry = await get(id);
+      const batch = indices.map((i) => [i, bytes.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES)]);
+      entry.savedAt = now();
+      await store.put(entry, batch);
+    }
+
+    async function read(id) {
+      const entry = await get(id);
+      const buffer = new ArrayBuffer(entry.size), bytes = new Uint8Array(buffer);
+      await store.eachChunk(id, (index, chunk) => bytes.set(chunk, index * CHUNK_BYTES));
+      return buffer;
+    }
+
+    // The image as a Blob, to download it, also above the size of one buffer.
+    async function blob(id) {
+      const entry = await get(id);
+      const zeros = new Uint8Array(CHUNK_BYTES);
+      const parts = Array.from({ length: chunkCountOf(entry.size) },
+        (_, i) => zeros.subarray(0, Math.min(CHUNK_BYTES, entry.size - i * CHUNK_BYTES)));
+      await store.eachChunk(id, (index, chunk) => { parts[index] = new Blob([chunk]); });
+      return new Blob(parts);
+    }
+
+    async function duplicate(id) {
+      const source = await get(id);
+      const copy = await newEntry(source.kind, source.name, source.size);
+      const chunks = [];
+      await store.eachChunk(id, (index, bytes) => chunks.push([index, bytes]));
+      await store.put(copy, chunks);
+      return copy;
+    }
+
+    async function rename(id, name) {
+      const entry = await get(id);
+      entry.name = await freeName(name, id);
+      await store.put(entry, []);
+      return entry;
+    }
+
+    async function mounts() {
+      return Object.assign({ floppy: null, hdd: null, cdrom: null }, await store.getState("mounts"));
+    }
+
+    async function mount(drive, id) {
+      if (!KINDS.includes(drive)) throw fail("Unknown drive: " + drive);
+      if (id !== null && (await get(id)).kind !== drive) throw fail("That is not a " + drive + " disk.");
+      const current = await mounts();
+      current[drive] = id;
+      await store.setState("mounts", current);
+    }
+
+    async function remove(id) {
+      if (Object.values(await mounts()).includes(id)) throw fail("Take the disk out of the drive before you delete it.");
+      await store.remove(id);
+    }
+
+    // An entry that an import left unfinished is not shown.
+    const complete = async () => (await list()).filter((e) => !e.incomplete);
+
+    return { list: complete, get, add, createBlank, writeChunks, read, blob, duplicate, rename, remove, mounts, mount };
+  }
+
+  const api = { create, memoryStore, indexedStore, CHUNK_BYTES, MAX_BLANK_BYTES, KINDS: KINDS.slice() };
+  root.V86_PCDiskLibrary = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof self !== "undefined" ? self : this);

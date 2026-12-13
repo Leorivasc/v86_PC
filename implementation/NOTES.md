@@ -213,13 +213,73 @@ Open: which system the page starts with (FreeDOS in the site means to publish it
 license and sources); hard disks larger than memory allows (a snapshot and each read
 copy the whole disk).
 
+## Disk library (2026-12-12)
+
+The user asked for it first, to have a test bench.
+
+- `web/js/core/disk_library.js`: floppies, hard disks and CDs in IndexedDB, in chunks of
+  256 KB; a chunk that is not stored is zeros. The page and the worker both use it.
+  It is new code, not the library of `pce_MAC`: that one holds whole images in memory and
+  keeps revisions, which does not work for CDs and large disks.
+- The machine reports the parts that the guest wrote (`takeChanges`). The worker saves them
+  every 2 s, on eject and on turn off. A tab that closes loses at most the last seconds.
+- A disk that runs is locked for other tabs (`navigator.locks`); a CD is not (only read).
+- A CD can be changed while the PC runs; a hard disk cannot.
+- **Limit: 1 GB for a new hard disk.** Measured in Chrome: a 2 GB image cannot be read back
+  into one buffer. Real sizes tried: a 600 MB CD from a file (import 26 s) with a 1 GB
+  disk starts in 3 s.
+- One copy per disk: "Make a copy" keeps a state that you want to go back to. No revisions,
+  no folders, no export of the whole library yet.
+- The browser tests open each page with `?library=<name>`, so each has its own library.
+
+## The look of the page (2026-12-12)
+
+The user asked for the layout and style of the sibling projects. Done, from `pce_MAC`:
+top bar with help, icon buttons, file buttons, a second toolbar row, the screen fitted to
+the window (4:3), the status line, the two fullscreen buttons and the mouse button. Only
+the style rules that this page uses were copied. Not ported, because the functions do not
+exist yet: library, snapshots, sync, layout schemes, audio, CRT filter, screen keyboard.
+
+New with it:
+- **Restart** (`machine.reset()`): a power cycle that keeps the disks. v86 sets its
+  instruction counter to zero and reads the time while it restarts, so the virtual clock
+  stands still during the restart. Without that, the clock jumped 85 s and the PC stopped.
+- **Turn off**: the page keeps drive A and the hard disk, with their changes, for the next
+  start. A new choice of file or new disk replaces them.
+
+Order that the user asked for: the look, then tests of the emulator by the user, then the
+disk library.
+
+## Distribution (2026-12-12)
+
+`scripts/build-dist.sh` makes `dist/`: the same design as `make-dist.sh` of pce_MAC. It
+does not build the core. It also copies the licenses of v86 and SeaBIOS, and it does not
+delete a folder that is not empty and not an old site. Checked: a real `dist/`, served by
+`python3 -m http.server` from a subfolder, boots a test floppy in Chrome.
+
+Before the site is public: SeaBIOS is LGPL v3 and the project is GPL v2, so the site
+must say where the source code is.
+
+## Tests by the user
+
+- 2026-12-12: a Windows 98 boot floppy in drive A and a DOOM ISO in the CD-ROM drive:
+  DOOM runs. No sound (there is none yet). No automatic test of this, because the
+  software is the user's.
+
 ## Not verified
 
+- The disk library in Firefox and Safari; what a browser does when its storage is full.
+- The question of the browser before a running tab closes.
+- The mouse button of the page (headless Chrome gives no Pointer Lock test here).
+- `dist/` on a real Apache server (`.htaccess`).
+
 - Windows 3.11 (needs the user's disks). Installing MS-DOS or FreeDOS on the hard disk.
-- DOS games: speed, graphics modes other than mode 13h.
+- DOS games other than DOOM. How fast and smooth DOOM is was not reported.
 - Sound of any kind.
 - The mouse in the page (Pointer Lock); the machine's mouse is tested in Node.
-- CD-ROM, second floppy drive, a snapshot with a large hard disk.
+- Second floppy drive, a snapshot with a large hard disk.
+- CD-ROM: the user booted a Windows 98 CD to DOS in the page (2026-12-12). There is
+  no automatic test of it, and no Windows 98 installation yet.
 - Firefox and Safari.
 
 ## Build tools (checked 2026-12-12, Linux Mint 22.3)

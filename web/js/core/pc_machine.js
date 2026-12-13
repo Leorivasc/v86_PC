@@ -40,6 +40,20 @@
     },
   };
 
+  // The size of the parts in which the machine reports what the guest wrote.
+  const CHANGE_BYTES = 256 * 1024;
+
+  // Notes which parts of a disk buffer of v86 are written.
+  function watch(disk) {
+    if (!disk || disk.changed) return;
+    const changed = disk.changed = new Set();
+    const set = disk.set;
+    disk.set = function (start, slice, done) {
+      for (let i = Math.floor(start / CHANGE_BYTES); i * CHANGE_BYTES < start + slice.byteLength; i++) changed.add(i);
+      return set.call(this, start, slice, done);
+    };
+  }
+
   function toArrayBuffer(bytes) {
     // Always a copy: v86 writes to disk buffers in place.
     const u8 = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes;
@@ -122,6 +136,10 @@
     const host = createHost(settings);
     const V86 = settings.coreFactory(host.env);
     const wasm = settings.wasm;
+    // With adoptBuffers the machine takes the ArrayBuffers that it gets and does not copy
+    // them: the caller must not use them again.
+    const diskBuffer = (bytes) =>
+      settings.adoptBuffers && bytes instanceof ArrayBuffer ? bytes : toArrayBuffer(bytes);
     const config = {
       wasm_fn: async (imports) => (await WebAssembly.instantiate(wasm, imports)).instance.exports,
       bios: { buffer: toArrayBuffer(settings.bios) },
@@ -134,10 +152,10 @@
       disable_mouse: true,
       disable_jit: settings.jit === false,
     };
-    if (settings.floppyA) config.fda = { buffer: toArrayBuffer(settings.floppyA) };
-    if (settings.floppyB) config.fdb = { buffer: toArrayBuffer(settings.floppyB) };
-    if (settings.hardDisk) config.hda = { buffer: toArrayBuffer(settings.hardDisk) };
-    if (settings.cdrom) config.cdrom = { buffer: toArrayBuffer(settings.cdrom) };
+    if (settings.floppyA) config.fda = { buffer: diskBuffer(settings.floppyA) };
+    if (settings.floppyB) config.fdb = { buffer: diskBuffer(settings.floppyB) };
+    if (settings.hardDisk) config.hda = { buffer: diskBuffer(settings.hardDisk) };
+    if (settings.cdrom) config.cdrom = { buffer: diskBuffer(settings.cdrom) };
 
     const emulator = new V86(config);
     let loaded = false;
@@ -161,6 +179,8 @@
       this.buttons = 0;
       host.clock.cpu = this.cpu;
       host.clock.last = host.clock.counter();
+      if (hardDisk) watch(this.cpu.devices.ide.primary.master.buffer);
+      for (const drive of this.cpu.devices.fdc.drives) watch(drive.buffer);
 
       // Keep the pixels that the VGA draws in graphics modes.
       this.picture = { width: 0, height: 0, rgba: new Uint8ClampedArray(0) };
@@ -280,6 +300,7 @@
       const buffer = toArrayBuffer(bytes);
       if (drive === 0) this.emulator.set_fda({ buffer }); else this.emulator.set_fdb({ buffer });
       this.host.runTimers();
+      watch(device.buffer);
     }
 
     ejectFloppy(drive) {
@@ -333,6 +354,41 @@
     }
 
     peek8(address) { return this.cpu.mem8[address]; }
+
+    // The parts of "floppyA" or "hardDisk" that the guest wrote since the last call:
+    // { bytes: the whole disk (a view, not a copy), chunks: [index] }, or null.
+    takeChanges(name) {
+      const disk = name === "hardDisk"
+        ? this.hardDisk && this.cpu.devices.ide.primary.master.buffer
+        : this.drive(name === "floppyA" ? 0 : 1).buffer;
+      if (!disk || !disk.changed || !disk.changed.size) return null;
+      const chunks = Array.from(disk.changed).sort((a, b) => a - b);
+      disk.changed.clear();
+      return { bytes: new Uint8Array(disk.buffer), chunks };
+    }
+
+    insertCdrom(bytes) {
+      this.emulator.set_cdrom({ buffer: toArrayBuffer(bytes) });
+      this.host.runTimers();
+    }
+
+    ejectCdrom() {
+      this.emulator.eject_cdrom();
+      this.host.runTimers();
+    }
+
+    // A power cycle: the PC boots again. The disks keep their contents.
+    reset() {
+      const clock = this.host.clock;
+      clock.now(); // count the instructions that ran up to now
+      // The CPU starts its instruction counter again, and v86 reads the time while it
+      // restarts: the clock stands still until the restart is done.
+      clock.cpu = null;
+      this.emulator.restart();
+      clock.cpu = this.cpu;
+      clock.last = clock.counter();
+      this.host.runTimers();
+    }
 
     async destroy() {
       this.host.clock.cpu = null;

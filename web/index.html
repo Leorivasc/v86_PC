@@ -1,45 +1,162 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>v86_PC</title>
-<link rel="stylesheet" href="style.css">
-</head>
-<body>
-<header>
-  <h1>v86_PC</h1>
-  <label class="file">Floppy A <input type="file" id="floppy" accept=".img,.ima,.flp,.vfd"></label>
-  <label class="file">Hard disk <input type="file" id="harddisk" accept=".img,.hdd,.raw"></label>
-  <label class="file">CD-ROM <input type="file" id="cdrom" accept=".iso"></label>
-  <label>New disk
-    <select id="blank">
-      <option value="0">none</option><option value="64">64 MB</option><option value="256">256 MB</option>
-    </select>
-  </label>
-  <label>Speed
-    <select id="mips">
-      <option value="4">286 (4 MIPS)</option><option value="10">386 (10 MIPS)</option>
-      <option value="25">486 (25 MIPS)</option><option value="50" selected>fast (50 MIPS)</option>
-      <option value="150">fastest (150 MIPS)</option>
-    </select>
-  </label>
-  <label>Memory
-    <select id="memory">
-      <option value="4">4 MB</option><option value="16">16 MB</option>
-      <option value="32" selected>32 MB</option><option value="64">64 MB</option>
-    </select>
-  </label>
-  <button id="start">Start</button>
-  <button id="pause" disabled>Pause</button>
-  <button id="eject" disabled>Eject A</button>
-  <button id="savefloppy" disabled>Download floppy</button>
-  <button id="savedisk" disabled>Download hard disk</button>
-</header>
-<p id="status" role="status">Choose a floppy, a hard disk or a CD-ROM, then press Start.</p>
-<main><canvas id="screen" width="720" height="400" tabindex="0"></canvas></main>
-<p class="help">Click the screen to use the mouse. Press Esc to release it. There is no sound yet. Nothing is stored: download your disks before you close the page.</p>
-<script src="js/core/keymap.js"></script>
-<script src="js/app/ui.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>v86_PC</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="titleRow">
+          <span class="title">v86_PC</span>
+          <span class="brandHelp" tabindex="0" role="button" aria-label="Show emulator help and credits">
+            <i class="fa-regular fa-circle-question" aria-hidden="true"></i>
+            <span class="brandTooltip" role="tooltip">
+              <strong>v86_PC - PC Emulator</strong><br />
+              <span class="tt-credits">Project supervision: Leonel Rivas. Programming: Claude (Anthropic), through Claude Code.</span><br />
+              Emulation core: v86. BIOS: SeaBIOS and VGABIOS.<br />
+              <em>Icons by Font Awesome Free</em><br />
+              There is no sound yet. Your disks are kept in this browser, and what the PC
+              writes is saved while it runs. Download the disks that you cannot lose: the
+              browser can delete its data.
+
+              <div class="tt-section">
+                <span class="tt-heading">Keyboard</span>
+                Type normally on your keyboard while the screen has focus.
+              </div>
+
+              <div class="tt-section">
+                <span class="tt-heading">Mouse</span>
+                <div class="tt-row"><span class="tt-key">Click screen</span> Capture the mouse</div>
+                <div class="tt-row"><span class="tt-key">Esc</span> Release the mouse</div>
+              </div>
+
+              <div class="tt-section">
+                <span class="tt-heading">Menu Icons</span>
+                <div class="tt-icons">
+                  <span class="tt-icon"><i class="fa-solid fa-play"></i>/<i class="fa-solid fa-pause"></i> run/pause</span>
+                  <span class="tt-icon"><i class="fa-solid fa-rotate-right"></i> restart</span>
+                  <span class="tt-icon"><i class="fa-solid fa-power-off"></i> turn off</span>
+                  <span class="tt-icon"><i class="fa-solid fa-eject"></i> eject floppy A</span>
+                  <span class="tt-icon"><i class="fa-solid fa-download"></i> save a disk</span>
+                  <span class="tt-icon"><i class="fa-solid fa-expand"></i> display fullscreen</span>
+                  <span class="tt-icon"><i class="fa-solid fa-window-maximize"></i> workspace fullscreen</span>
+                  <span class="tt-icon"><i class="fa-solid fa-computer-mouse"></i> capture the mouse</span>
+                  <span class="tt-icon"><i class="fa-solid fa-box-archive"></i> disk library</span>
+                </div>
+              </div>
+            </span>
+          </span>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="controlsPrimary">
+          <div class="primaryControls">
+            <div class="iconControls iconControlsPrimary">
+              <button id="start" class="primaryIconBtn" title="Turn the PC on." aria-label="Turn the PC on."><i class="fa-solid fa-play"></i></button>
+              <button id="pause" class="primaryIconBtn" hidden disabled title="Pause the emulation." aria-label="Pause the emulation."><i class="fa-solid fa-pause"></i></button>
+              <button id="reset" class="primaryIconBtn" disabled title="Restart the PC. The disks stay in." aria-label="Restart the PC."><i class="fa-solid fa-rotate-right"></i></button>
+              <button id="power" class="primaryIconBtn" disabled title="Turn the PC off. The page keeps the disks." aria-label="Turn the PC off."><i class="fa-solid fa-power-off"></i></button>
+            </div>
+            <label class="fileBtn fileBtnPrimary" title="Floppy disk image for drive A.">
+              <input type="file" id="floppy" accept=".img,.ima,.flp,.vfd" aria-label="Floppy disk image" />
+              <span><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> <b id="floppyName" class="fileName" data-empty="Floppy A">Floppy A</b></span>
+            </label>
+            <div class="iconControls iconControlsPrimary">
+              <button id="eject" class="primaryIconBtn" disabled title="Eject the floppy from drive A." aria-label="Eject floppy A."><i class="fa-solid fa-eject"></i></button>
+              <button id="savefloppy" class="primaryIconBtn" disabled title="Download the floppy with the changes that the PC made." aria-label="Download the floppy."><i class="fa-solid fa-download"></i></button>
+            </div>
+            <label class="fileBtn fileBtnPrimary" title="Hard disk image.">
+              <input type="file" id="harddisk" accept=".img,.hdd,.raw" aria-label="Hard disk image" />
+              <span><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <b id="diskName" class="fileName" data-empty="Hard disk">Hard disk</b></span>
+            </label>
+            <button id="savedisk" class="primaryIconBtn" disabled title="Download the hard disk." aria-label="Download the hard disk."><i class="fa-solid fa-download"></i></button>
+            <label class="fileBtn fileBtnPrimary" title="CD-ROM image.">
+              <input type="file" id="cdrom" accept=".iso" aria-label="CD-ROM image" />
+              <span><i class="fa-solid fa-compact-disc" aria-hidden="true"></i> <b id="cdName" class="fileName" data-empty="CD-ROM">CD-ROM</b></span>
+            </label>
+            <label class="toolbarSelectWrap" title="An empty hard disk, when you choose no file.">
+              <span>New disk</span>
+              <select id="blank" class="toolbarSelect">
+                <option value="0">none</option>
+                <option value="64">64 MB</option>
+                <option value="256">256 MB</option>
+                <option value="512">512 MB</option>
+                <option value="1024">1 GB</option>
+              </select>
+            </label>
+            <div class="iconControls iconControlsPrimary">
+              <button id="btnFullscreen" class="primaryIconBtn" title="Show the screen in fullscreen." aria-label="Show the screen in fullscreen."><i class="fa-solid fa-expand"></i></button>
+              <button id="btnAppFullscreen" class="primaryIconBtn" title="Show the whole page in fullscreen." aria-label="Show the whole page in fullscreen."><i class="fa-solid fa-window-maximize"></i></button>
+              <button id="btnLibrary" class="primaryIconBtn toggle-btn active" title="Hide the disk library." aria-label="Hide the disk library." aria-pressed="true"><i class="fa-solid fa-box-archive"></i></button>
+              <button id="btnMouse" class="primaryIconBtn toggle-btn" disabled title="Capture the mouse for the PC (Esc releases it)." aria-label="Capture the mouse." aria-pressed="false"><i class="fa-solid fa-computer-mouse"></i></button>
+            </div>
+          </div>
+          <button id="btnControlsCollapse" class="toolbarCollapseBtn" type="button" title="Show more settings." aria-label="Show more settings." aria-expanded="false" aria-controls="secondaryControls">
+            <i class="fa-solid fa-chevron-down"></i>
+          </button>
+        </div>
+        <div id="secondaryControls" class="controlsSecondary" hidden>
+          <label class="toolbarSelectWrap" title="The amount of RAM, for the next start.">
+            <span>Memory</span>
+            <select id="memory" class="toolbarSelect">
+              <option value="4">4 MB</option>
+              <option value="16">16 MB</option>
+              <option value="32" selected>32 MB</option>
+              <option value="64">64 MB</option>
+            </select>
+          </label>
+          <label class="toolbarSelectWrap" title="The speed of the CPU, for the next start.">
+            <span>Speed</span>
+            <select id="mips" class="toolbarSelect toolbarSelectWide">
+              <option value="4">286 (4 MIPS)</option>
+              <option value="10">386 (10 MIPS)</option>
+              <option value="25">486 (25 MIPS)</option>
+              <option value="50" selected>fast (50 MIPS)</option>
+              <option value="150">fastest (150 MIPS)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="screenPanel">
+        <div class="screenViewport">
+          <canvas id="screen" width="720" height="400" tabindex="0"></canvas>
+          <div class="screenOverlay">
+            <div id="status" class="statusLine" role="status">Choose a floppy, a hard disk or a CD-ROM, then press Start.</div>
+          </div>
+        </div>
+      </section>
+      <section id="libraryPanel" class="libraryPanel" aria-label="Disk library">
+        <div class="library-titlebar">
+          <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
+          <span class="library-title">Disk Library</span>
+          <span id="libraryUsage" class="library-usage"></span>
+        </div>
+        <div class="library-toolbar">
+          <button id="libraryAdd" class="library-btn" type="button" title="Add disk images to the library."><i class="fa-solid fa-upload" aria-hidden="true"></i> Add files</button>
+          <input type="file" id="libraryFiles" accept=".img,.ima,.flp,.vfd,.hdd,.raw,.iso" multiple hidden />
+          <select id="libraryNewSize" aria-label="Size of the new hard disk">
+            <option value="64">64 MB</option>
+            <option value="256" selected>256 MB</option>
+            <option value="512">512 MB</option>
+            <option value="1024">1 GB</option>
+          </select>
+          <button id="libraryNew" class="library-btn" type="button" title="Make an empty hard disk."><i class="fa-solid fa-plus" aria-hidden="true"></i> New disk</button>
+        </div>
+        <ul id="libraryList" class="library-list"></ul>
+      </section>
+    </main>
+
+    <script src="js/core/keymap.js"></script>
+    <script src="js/core/disk_library.js"></script>
+    <script src="js/app/library_ui.js"></script>
+    <script src="js/app/ui.js"></script>
+  </body>
 </html>

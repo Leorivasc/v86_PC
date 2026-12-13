@@ -23,8 +23,20 @@ run inside the emulated PC.
 
 ## pce_MAC
 
-`scripts/serve.js` and `tests/browser/cdp.js` come from pce_MAC (GPL v2, by Leo Rivas),
-changed here.
+`scripts/serve.js`, `scripts/dist.htaccess` and `tests/browser/cdp.js` come from pce_MAC (GPL v2, by Leo Rivas),
+changed here. The look of the page also comes from pce_MAC: `web/style.css`, the layout of
+`web/index.html`, `web/vendor/` and `web/assets/`.
+
+## Font Awesome Free
+
+Icons of the page, `web/vendor/fontawesome/` (version 6.5.1,
+<https://fontawesome.com>). Icons: CC BY 4.0; fonts: SIL OFL 1.1; code: MIT. See
+`web/vendor/fontawesome/LICENSE.txt`.
+
+## Fonts
+
+Exo 2 and Roboto Condensed, `web/vendor/fonts/` (Latin subsets, from Google Fonts).
+License: SIL Open Font License 1.1.
 
 ## Proprietary software
 

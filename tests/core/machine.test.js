@@ -225,4 +225,55 @@ test("the mouse sends movement and buttons to the PS/2 port", async () => {
   assert.deepEqual(bytesAt(machine, 0x504, 3), [0x09, 0, 0]);
 });
 
+test("reset boots the PC again and keeps the disks", async () => {
+  const machine = await boot({ floppyA: sectors.echo(), hardDisk: new Uint8Array(4 * 1024 * 1024) });
+  await waitFor(machine, () => machine.screenText().join("\n").includes("Booting from Floppy"), 120);
+  await machine.stepFrames(30);
+  machine.sendScancodes([0x23, 0xa3, 0x17, 0x97]); // h, i
+  await waitFor(machine, () => machine.screenText().join("\n").includes("hi"), 120);
+  machine.readHardDisk(); // the disk is there before the reset
+  const before = machine.time();
+  machine.reset();
+  await machine.stepFrames(1);
+  assert.ok(machine.time() - before < 100, "the clock does not jump: " + (machine.time() - before));
+  await waitFor(machine, () => {
+    const text = machine.screenText().join("\n");
+    return text.includes("Booting from Floppy") && !text.includes("hi");
+  }, 300);
+  assert.equal(machine.readHardDisk().length, 4 * 1024 * 1024);
+  assert.equal(machine.readFloppy(0).length, sectors.FLOPPY_BYTES);
+});
+test("the machine reports the parts of the disks that the guest wrote, once", async () => {
+  const floppy = sectors.writeSector(0x80);
+  const machine = await boot({ floppyA: floppy, hardDisk: new Uint8Array(4 * 1024 * 1024) });
+  assert.equal(machine.takeChanges("hardDisk"), null);
+  await waitFor(machine, () => machine.readHardDisk()[512 + 510] === 0x55);
+  const changes = machine.takeChanges("hardDisk");
+  assert.deepEqual(changes.chunks, [0]);
+  assert.equal(changes.bytes.length, 4 * 1024 * 1024);
+  assert.equal(changes.bytes[512 + 510], 0x55);
+  assert.equal(machine.takeChanges("hardDisk"), null);
+  assert.equal(machine.takeChanges("floppyA"), null);
+});
+
+test("writes to a floppy are reported, also to one that was inserted later", async () => {
+  const machine = await boot({ floppyA: sectors.writeSector(0x00) });
+  await waitFor(machine, () => machine.readFloppy(0)[512 + 510] === 0x55);
+  assert.deepEqual(machine.takeChanges("floppyA").chunks, [0]);
+  machine.ejectFloppy(0);
+  assert.equal(machine.takeChanges("floppyA"), null);
+  machine.insertFloppy(0, sectors.writeSector(0x00));
+  machine.reset();
+  await waitFor(machine, () => machine.readFloppy(0)[512 + 510] === 0x55, 300);
+  assert.deepEqual(machine.takeChanges("floppyA").chunks, [0]);
+});
+
+test("a CD goes in and out while the machine runs", async () => {
+  const machine = await boot({});
+  machine.insertCdrom(new Uint8Array(4096));
+  assert.equal(machine.cpu.devices.cdrom.buffer.byteLength, 4096);
+  machine.ejectCdrom();
+  assert.ok(!machine.cpu.devices.cdrom.buffer);
+});
+
 run();
