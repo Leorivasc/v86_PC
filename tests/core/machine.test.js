@@ -147,6 +147,13 @@ async function slowHost(perMs) {
   return { second, setSpeed: (value) => { speed = value; } };
 }
 
+test("on a slow host the timer of the PC still gives its interrupts", async () => {
+  const pc = await slowHost(20000);
+  const { ticks, time } = await pc.second();
+  assert.ok(Math.abs(time - 1000) < 20, "one second in 60 frames: " + time);
+  assert.ok(ticks >= 850, "1000 a second were asked for: " + ticks);
+});
+
 test("a host that gets faster again runs more instructions again", async () => {
   const pc = await slowHost(20000);
   const slow = await pc.second();

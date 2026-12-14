@@ -205,6 +205,7 @@ A patch is a generic fix, goes in its own commit, comes with a test and is liste
 | Date | Files | What and why | Test |
 |---|---|---|---|
 | 2026-12-12 | `src/rust/cpu/cpu.rs` | `TSC_ENABLE_IMPRECISE_BROWSER_WORKAROUND = false`. The workaround for coarse browser clocks keeps the last `rdtsc` value in variables that a snapshot does not save, so a loaded state read other values. The virtual clock does not need it. | `machine.test.js`, "without the JIT a loaded state repeats the original run exactly" |
+| 2026-12-14 | `src/rust/cpu/cpu.rs` | `LOOP_COUNTER` 100003 -> 10007. The CPU looks at the timers after this many instructions. On a slow host that was several ms, and a game with a fast timer lost interrupts. | `machine.test.js`, "on a slow host the timer of the PC still gives its interrupts" |
 
 ## Next step
 
