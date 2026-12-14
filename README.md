@@ -7,7 +7,7 @@ WebAssembly.
 **Status:** a web page runs the PC: screen, keyboard, mouse, floppy, hard disk, CD-ROM,
 disk libraries in the browser, sound (with FM music) and a CRT filter. There are no
 snapshots and no automation yet. Windows 3.1 works; in Windows for Workgroups 3.11 the
-keyboard and the mouse do not respond. See `implementation/NOTES.md`.
+keyboard and the mouse do not respond. DOS games such as DOOM and Blood run. See `implementation/NOTES.md`.
 
 ## Build
 
@@ -44,8 +44,8 @@ Choose a bootable floppy or CD-ROM image and press the play button.
 - **Function keys:** move the pointer to the top of the screen (or touch it) for F1 to F12.
 - **Sound:** PC speaker, and Sound Blaster 16 digital sound and FM (AdLib) music. The
   button with the loudspeaker mutes it.
-- **Speed:** if your computer cannot do the chosen speed, the PC runs fewer instructions
-  and its clock stays with real time.
+- **Speed:** the chosen speed is the most that the CPU runs. If your computer cannot do
+  it, the PC runs fewer instructions, and its clock and timers stay with real time.
 
 Download what you cannot lose: a browser can delete its data.
 
@@ -58,6 +58,8 @@ Download what you cannot lose: a browser can delete its data.
   in `AUTOEXEC.BAT` to its own copy.
 - **Network card in Windows for Workgroups:** it uses interrupt 10. If `win` stops at the
   logo, set `INTERRUPT=10` in `PROTOCOL.INI`, or start with `win /n`.
+- **A slow game:** choose a lower resolution in the game (320x200) or a smaller view.
+  Games that change their own code while they run (for example Blood) are the slowest.
 - **A floppy image that is not accepted** must have the exact size of a floppy. Some
   programs add text at the end; keep only the disk:
   `head -c 1474560 bad.img > good.img`.
@@ -80,6 +82,7 @@ chooses another output folder.
 for t in tests/library/*.test.js; do node $t || break; done
 for t in build build_dist keymap serve; do node tests/scripts/$t.test.js || break; done
 node tests/core/machine.test.js               # --only=<part of a name> runs one test
+node tests/core/run_loop.test.js
 node tests/core/audio.test.js
 scripts/build-opl.sh                          # only the FM synthesizer (build-core.sh runs it)
 node tests/browser/browser.test.js            # needs Chrome or Chromium

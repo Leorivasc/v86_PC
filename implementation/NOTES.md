@@ -15,8 +15,9 @@ writes in Spanish).
 - **Phase 2 (the web shell): in progress.** Done: the page, floppy and hard-disk libraries
   with remote sync, `dist/`, CRT filter, function keys, sound (with FM music). Not done:
   snapshots, screen keyboard, automation and MCP.
-- **Used by the user:** DOS 6.22, a CD-ROM driver, Windows 3.1 and DOOM work. Windows for
-  Workgroups 3.11 has no keyboard and mouse inside Windows (open).
+- **Used by the user:** DOS 6.22, a CD-ROM driver, Windows 3.1, DOOM and Blood work, with
+  Sound Blaster and FM sound. Windows for Workgroups 3.11 has no keyboard and mouse
+  inside Windows (open). Blood is playable at 320x200 after "Slow motion in games".
 
 ## Goal (from the user)
 
@@ -125,7 +126,7 @@ Source: the README at <https://github.com/copy/v86>, read on 2026-12-12. What wa
 
 | Risk | State after phase 0 |
 |---|---|
-| Speed of old games | v86 runs much faster than a 386. `V86_PCMachine` has a `mips` option that sets the speed (default 50). Not tried with a game. |
+| Speed of old games | v86 runs much faster than a 386. `V86_PCMachine` has a `mips` option, the most that the CPU runs (default 50). Games that write into their own code (Build engine) are slow: "Speed: DOS game Blood". |
 | FM (AdLib) music | v86 makes no FM sound (finding 2). **Solved** (2026-12-14): "Sound, step 2". |
 | Node and repeatable runs | **Solved** (finding 3). |
 | Build tools | **Solved:** Clang 18 and Rust 1.98 build v86. |
@@ -212,7 +213,8 @@ The user chooses the priority. Candidates:
 1. Snapshots in the page, then automation and MCP, as in `pce_MAC` (see `PORTING.md`
    there).
 2. Windows for Workgroups 3.11: keyboard and mouse.
-3. Speed: why the user's computer reaches only about 30 MIPS in Windows.
+3. Speed: about 30 MIPS on the user's computer. The known limits are in v86: code that
+   is written while it runs, and the planar VGA writes in JavaScript.
 
 Open: which system the page starts with (FreeDOS in the site means to publish its
 license and sources); hard disks larger than memory allows (a snapshot and each read
@@ -285,7 +287,8 @@ must say where the source code is.
 - The mouse button of the page (headless Chrome gives no Pointer Lock test here).
 - `dist/` on a real Apache server (`.htaccess`).
 
-- DOS games other than DOOM. How fast and smooth DOOM is was not reported.
+- DOS games other than DOOM and Blood. How fast and smooth DOOM is was not reported.
+- The smooth clock with Windows, and on a computer that is fast enough for `mips`.
 - Sound Blaster with real programs (the user says that sound works); the CRT filter on a
   real GPU.
 - The mouse in the page (Pointer Lock); the machine's mouse is tested in Node.
@@ -436,3 +439,45 @@ accuracy). The code was read before it was added: it only computes.
 - After one second of silence the chip rests, so a PC without music costs nothing.
 - The user tried it in their browser (2026-12-14): the Sound Blaster and the FM music work.
 - Not verified: the cost in speed on the user's computer.
+
+## Speed: DOS game Blood (2026-12-14)
+
+Measured in the user's Chrome, Blood at 640x480, menu over the 3D view: 27-33 MIPS, 21
+pictures per second, the time of the PC 99 % of real time.
+
+Main cause, part of v86: the game engine writes into its own code. v86 then drops the
+compiled code of that 4 KB page, and runs it in the interpreter (about 50 % of the time of
+the worker; compiled code about 2 %). A test loop in Node on the same computer: 337 MIPS
+when the code does not change, 70 MIPS when its page is written, the same as without the
+JIT. Not changed.
+
+Part of this project, changed:
+
+- A frame gets 14 ms of host time (before: 12).
+- The run loop is in `web/js/core/run_loop.js`. A slow host runs two frames for each
+  picture and draws only the second one. Before, it ran about three and drew all of them.
+- The loop yields with a message: `setTimeout(fn, 0)` waits 4 ms or more in a browser.
+
+Measured after the change in the user's Chrome, Blood at 320x200 (not the same mode as
+before): 60 pictures per second, 36 MIPS, the CPU gets 87 % of the worker (before: 75 %),
+idle 1 % (before: 11 %). In this mode about 17 % of the time goes to v86's planar VGA
+writes, in JavaScript.
+
+## Slow motion in games (2026-12-14)
+
+After the change above, Blood still moved in slow motion. It asked its timer for 961
+interrupts a second and got 307, although the time of the PC was 100 % of real time. The
+game moves its world with that timer. Two causes, both fixed:
+
+- A slow host made the clock jump to the end of each frame, and v86 gives one interrupt
+  for all the periods of a jump. Now the rate of the clock follows what the host can do
+  (`followHost` in `pc_machine.js`), so the time moves smoothly. `mips` is the ceiling.
+- v86 looks at the timers every 100003 instructions, several ms on a slow host. Patched
+  to 10007 ("Patches to v86"). The speed of the CPU is the same (test loop in Node).
+
+Test: a program counts the interrupts of a 1000 Hz timer on a host of 20 MIPS (before:
+181 a second).
+
+Measured in the user's Chrome, in the game at 320x200: 916-939 of 961 interrupts a second
+(95-98 %; before: 32 %), 27-32 MIPS, 60 pictures per second sent to the page. The user
+says that the game is much better.

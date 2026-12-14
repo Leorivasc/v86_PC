@@ -57,6 +57,23 @@ const speakerTone = () => floppy([
   ...HALT,
 ]);
 
+// Sets timer 0 to 1193182 / `divisor` interrupts a second and counts them in the word at
+// 0500h, while it runs a busy loop.
+function timerTicks(divisor) {
+  const code = (handler) => [
+    0xfa, 0x31, 0xc0, 0x8e, 0xd8,                   // cli; ds = 0
+    0xc7, 0x06, 0x20, 0x00, ...word(handler), 0xa3, 0x22, 0x00, // int 8 (IRQ 0)
+    0xb0, 0x34, 0xe6, 0x43,                         // channel 0, both bytes, rate
+    0xb0, divisor & 0xff, 0xe6, 0x40, 0xb0, divisor >> 8, 0xe6, 0x40,
+    0xfb, 0x40, 0xeb, 0xfd,                         // sti; inc ax; jmp
+  ];
+  const handler = ORIGIN + code(0).length;
+  return floppy([...code(handler),
+    0x50, 0xff, 0x06, 0x00, 0x05,                   // push ax; inc word [500h]
+    0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf,             // end of interrupt; pop ax; iret
+  ]);
+}
+
 // Plays `count` bytes of value F0h at 11025 Hz on the Sound Blaster (8 bits, DMA 1,
 // IRQ 5), and shows "D" after the interrupt that ends the block.
 function soundBlaster(count) {
@@ -187,4 +204,4 @@ const writeSector = (drive) => floppy([
   ...HALT,
 ]);
 
-module.exports = { FLOPPY_BYTES, floppy, print, echo, speakerTone, soundBlaster, fmNote, fmDetect, functionKeys, protectedMode, halfWhite, clockDate, timeStamp, mouseBytes, writeSector };
+module.exports = { FLOPPY_BYTES, floppy, print, echo, timerTicks, speakerTone, soundBlaster, fmNote, fmDetect, functionKeys, protectedMode, halfWhite, clockDate, timeStamp, mouseBytes, writeSector };

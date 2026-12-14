@@ -3,12 +3,12 @@
 // picture), "sound" (stereo samples), "floppyChanged" (the guest wrote a floppy), "activity" (disk LEDs).
 // The floppies and the CD come from the page. The worker reads the hard disks from their
 // library and saves what the PC writes on them.
-/* global importScripts, V86_PCCoreFactory, V86_PCMachine, V86_PCHardDiskLibrary */
+/* global importScripts, V86_PCCoreFactory, V86_PCMachine, V86_PCHardDiskLibrary, V86_PCRunLoop */
 "use strict";
 
 importScripts("../build/out/v86_pc_core.js", "js/core/text_screen.js", "js/core/audio_mix.js", "js/core/adlib.js",
   "js/core/pc_machine.js",
-  "js/core/hd_library.js");
+  "js/core/hd_library.js", "js/core/run_loop.js");
 
 // How often the writes of the PC go to the libraries.
 const SAVE_EVERY_MS = 2000;
@@ -17,10 +17,7 @@ const FLOPPIES = ["floppyA", "floppyB"];
 
 let machine = null;
 let library = null;
-let owed = 0;
-let last = 0;
 let paused = false;
-let timer = 0;
 // Per unit (0: C:, 1: D:): the disk that the PC holds, the chunks of it that are not yet
 // saved, and the lock that stops another tab from using the same disk.
 const held = [null, null];
@@ -81,42 +78,31 @@ function postPicture(current) {
   self.postMessage({ event: "frame", width, height, rgba: copy }, [copy.buffer]);
 }
 
-// Runs the frames that real time asks for. A host that is too slow drops them.
-async function loop(current) {
-  if (current !== machine || paused) return;
-  const now = performance.now();
-  owed = Math.min(4, owed + (now - last) * V86_PCMachine.FRAMES_PER_SECOND / 1000);
-  last = now;
-  let stepped = false;
-  try {
-    while (owed >= 1 && performance.now() - now < 30) {
-      await current.stepFrame();
-      owed--;
-      stepped = true;
-    }
-    const sound = current === machine && current.takeAudio();
-    if (sound) self.postMessage({ event: "sound", ...sound }, [sound.left.buffer, sound.right.buffer]);
-    if (stepped && current === machine) {
-      postPicture(current);
-      const activity = current.takeActivity();
-      if (activity.length) self.postMessage({ event: "activity", activity });
-    }
-  } catch (error) {
-    self.postMessage({ event: "stopped", error: String(error.message || error) });
-    return;
-  }
-  timer = setTimeout(loop, owed >= 1 ? 0 : 8, current);
+function sendSoundAndActivity() {
+  const sound = machine.takeAudio();
+  if (sound) self.postMessage({ event: "sound", ...sound }, [sound.left.buffer, sound.right.buffer]);
+  postPicture(machine);
+  const activity = machine.takeActivity();
+  if (activity.length) self.postMessage({ event: "activity", activity });
 }
 
-function run() {
-  clearTimeout(timer);
-  owed = 0;
-  last = performance.now();
-  loop(machine);
-}
+// setTimeout(fn, 0) waits 4 ms or more in a browser. A message to ourselves does not.
+const yields = new MessageChannel();
+let yielded = null;
+yields.port1.onmessage = () => yielded();
+
+const runLoop = V86_PCRunLoop.create({
+  framesPerSecond: V86_PCMachine.FRAMES_PER_SECOND,
+  now: () => performance.now(),
+  later: (fn, ms) => setTimeout(fn, ms),
+  soon: (fn) => { yielded = fn; yields.port2.postMessage(null); },
+  step: (draw) => machine.stepFrame({ draw }),
+  show: sendSoundAndActivity,
+  failed: (error) => self.postMessage({ event: "stopped", error: String(error.message || error) }),
+});
 
 async function stop() {
-  clearTimeout(timer);
+  runLoop.stop();
   const old = machine;
   machine = null;
   release(0);
@@ -157,7 +143,7 @@ const commands = {
       throw error;
     }
     paused = false;
-    run();
+    runLoop.start();
   },
   reset() {
     machine.reset();
@@ -169,7 +155,7 @@ const commands = {
   save,
   pause(value) {
     paused = !!value;
-    if (!paused && machine) run(); else clearTimeout(timer);
+    if (!paused && machine) runLoop.start(); else runLoop.stop();
   },
   key(codes) { machine.sendScancodes(codes); },
   mouse([dx, dy, buttons]) { machine.mouse(dx, dy, buttons); },

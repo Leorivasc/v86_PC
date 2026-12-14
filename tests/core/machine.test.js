@@ -60,6 +60,15 @@ test("a VGA graphics mode gives pixels", async () => {
   assert.deepEqual(machine.screenText(), []);
 });
 
+test("a frame that is not drawn keeps the old picture, and a drawn frame shows the new one", async () => {
+  const machine = await boot({ floppyA: sectors.halfWhite() });
+  const lit = () => (machine.screenPixels() ? machine.screenPixels().rgba.filter((v, i) => i % 4 !== 3 && v).length : 0);
+  for (let i = 0; i < 300; i++) await machine.stepFrame({ draw: false });
+  assert.equal(lit(), 0);
+  await machine.stepFrame();
+  assert.ok(lit() > 0, "pixels after a drawn frame");
+});
+
 test("the BIOS clock starts at the given time", async () => {
   const machine = await boot({ floppyA: sectors.clockDate(), time: Date.UTC(1992, 3, 6, 12) });
   await waitFor(machine, () => machine.peek8(0x501) !== 0);
@@ -108,6 +117,44 @@ test("a host that is too slow runs fewer instructions and keeps the time", async
   await machine.stepFrames(60);
   assert.ok(Math.abs(machine.time() - 1000) < 1, "one second in 60 frames: " + machine.time());
   assert.ok(machine.host.clock.instructions < 10000 * 1000 * 1000 / 2, "not the full quota");
+});
+
+// A host that runs `perMs` instructions in a millisecond, on a PC that asks for more.
+async function slowHost(perMs) {
+  let machine = null, speed = perMs;
+  let time = 0, seen = 0;
+  const hostNow = () => {
+    if (!machine) return 0;
+    machine.time(); // counts the instructions that ran
+    const { instructions } = machine.host.clock;
+    time += (instructions - seen) / speed;
+    seen = instructions;
+    return time;
+  };
+  machine = await boot({ floppyA: sectors.timerTicks(1193), mips: 150, hostNow });
+  const ticks = () => machine.peek8(0x500) | (machine.peek8(0x501) << 8);
+  // Runs one second of the PC's time.
+  const second = async () => {
+    const before = { ticks: ticks(), instructions: machine.host.clock.instructions, time: machine.time() };
+    await machine.stepFrames(60);
+    return {
+      ticks: (ticks() - before.ticks) & 0xffff,
+      instructions: machine.host.clock.instructions - before.instructions,
+      time: machine.time() - before.time,
+    };
+  };
+  await machine.stepFrames(400); // the BIOS boots
+  return { second, setSpeed: (value) => { speed = value; } };
+}
+
+test("a host that gets faster again runs more instructions again", async () => {
+  const pc = await slowHost(20000);
+  const slow = await pc.second();
+  pc.setSpeed(1e9);
+  await pc.second();
+  const fast = await pc.second();
+  assert.ok(slow.instructions < 30e6, "slow: " + slow.instructions);
+  assert.ok(Math.abs(fast.instructions - 150e6) < 3e6, "fast: " + fast.instructions);
 });
 
 test("a host that is fast enough is not changed by its own clock", async () => {

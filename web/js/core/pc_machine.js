@@ -5,7 +5,9 @@
 // Time: the clock of the machine follows the instructions that it runs
 // (`mips` million instructions are one second). So the same start and the same input
 // give the same state, and `mips` sets the speed of the CPU. The page also gives
-// `hostNow`: then a slow host runs fewer instructions, and runs can differ.
+// `hostNow`: then a slow host runs fewer instructions for each second, and runs can
+// differ. The clock stays smooth: its rate follows what the host can do. A clock that
+// jumps would lose interrupts of the PC's timer, and games would run in slow motion.
 //
 // After loadState the JIT of the core can end a time slice at another instruction than
 // before, so the run can differ a little. Two ways to get an exact repeat: load the
@@ -26,7 +28,12 @@
   const FRAMES_PER_SECOND = 60;
   // With a host clock: the real time that the CPU gets in one frame. The rest of the
   // frame is for the picture and for the input.
-  const HOST_MS_PER_FRAME = 12;
+  const HOST_MS_PER_FRAME = 14;
+  // A slow host: the clock asks for a little less than the host has shown that it can do.
+  const RATE_MARGIN = 0.95;
+  // How fast the clock goes back to `mips` when the host has time again.
+  const RATE_RECOVERY = 1.05;
+  const LEAST_PER_MS = 1000; // 1 MIPS
   // The Sound Blaster is asked for more digital sound when less than this waits.
   const DAC_AHEAD_MS = 10;
   // A read of the FM status takes about this long on the bus of a real PC. Games count
@@ -90,8 +97,9 @@
 
   // The clock, timers and random numbers that the core sees.
   function createHost(options) {
-    const clock = { instructions: 0, idleMs: 0, last: 0, cpu: null };
-    const perMs = options.mips * 1000;
+    // perMs: the instructions of one millisecond. Less than maxPerMs on a slow host.
+    const maxPerMs = options.mips * 1000;
+    const clock = { instructions: 0, idleMs: 0, last: 0, cpu: null, perMs: maxPerMs, maxPerMs };
     const timers = [];
     let seed = 0x2545f491;
 
@@ -109,7 +117,13 @@
         clock.instructions += (counter - clock.last) >>> 0;
         clock.last = counter;
       }
-      return clock.instructions / perMs + clock.idleMs;
+      return clock.instructions / clock.perMs + clock.idleMs;
+    };
+    // Changes the speed of the clock from now on. The time does not jump.
+    clock.setRate = function (perMs) {
+      clock.now();
+      clock.idleMs += clock.instructions / clock.perMs - clock.instructions / perMs;
+      clock.perMs = perMs;
     };
     const epoch = options.time;
     const dateNow = () => epoch + Math.floor(clock.now());
@@ -312,8 +326,9 @@
       }
     }
 
-    // Runs 1/60 s of the machine's time.
-    async stepFrame() {
+    // Runs 1/60 s of the machine's time. With draw: false the picture is not made again,
+    // for a frame that nobody will see.
+    async stepFrame({ draw = true } = {}) {
       if (this.busy) throw new Error("The machine is already running a step.");
       this.busy = true;
       try {
@@ -322,28 +337,52 @@
         runTimers();
         const { hostNow } = this;
         const deadline = hostNow ? hostNow() + HOST_MS_PER_FRAME : 0;
+        clock.now();
+        const first = clock.instructions;
+        let halted = 0, late = false;
         while (clock.now() < end) {
           // A host that is too slow for `mips` runs fewer instructions: the time of the
           // PC does not fall behind.
           if (hostNow && hostNow() >= deadline) {
             clock.idleMs += end - clock.now();
             runTimers();
+            late = true;
             break;
           }
           const wait = this.cpu.main_loop();
           // A halted CPU runs no instructions: move the clock to the next event.
-          if (this.cpu.in_hlt[0]) clock.idleMs += Math.max(0.05, Math.min(wait, end - clock.now()));
+          if (this.cpu.in_hlt[0]) {
+            const rest = Math.max(0.05, Math.min(wait, end - clock.now()));
+            clock.idleMs += rest;
+            halted += rest;
+          }
           runTimers();
           this.feedAudio();
           await null; // lets the core put a new JIT module in place
         }
+        if (hostNow) this.followHost(late, clock.instructions - first, 1000 / FRAMES_PER_SECOND - halted);
         this.feedAudio();
         // As a monitor does: draws a graphics mode and moves the retrace bits.
-        this.cpu.devices.vga.screen_fill_buffer();
+        const { vga } = this.cpu.devices;
+        if (draw) vga.screen_fill_buffer(); else vga.update_vertical_retrace();
         this.frameCount++;
       } finally {
         this.busy = false;
       }
+    }
+
+    // Sets the rate of the clock after a frame. `late`: the host did not finish it;
+    // it ran `instructions` for `busyMs` of the PC's time.
+    followHost(late, instructions, busyMs) {
+      const { clock } = this.host;
+      if (!late) {
+        if (clock.perMs < clock.maxPerMs) clock.setRate(Math.min(clock.maxPerMs, clock.perMs * RATE_RECOVERY));
+        return;
+      }
+      const can = Math.max(LEAST_PER_MS, instructions / Math.max(1, busyMs) * RATE_MARGIN);
+      // Far too fast: go there at once. Else move slowly, so one bad frame changes little.
+      const next = can < clock.perMs / 2 ? can : clock.perMs * 0.7 + can * 0.3;
+      clock.setRate(Math.min(clock.maxPerMs, next));
     }
 
     async stepFrames(count) {
@@ -439,6 +478,7 @@
       const { clock } = this.host;
       clock.now();
       const state = await this.emulator.save_state();
+      clock.setRate(clock.maxPerMs); // a saved time is read at the full rate
       return {
         state,
         frameCount: this.frameCount,
@@ -450,6 +490,7 @@
     async loadState(snapshot) {
       const { clock, timers } = this.host;
       // The clock must be set first: v86 reads it while it restores.
+      clock.perMs = clock.maxPerMs;
       clock.instructions = snapshot.instructions;
       clock.idleMs = snapshot.idleMs;
       clock.last = clock.counter();
