@@ -77,7 +77,7 @@ function files(dir) {
     ...[...read("emulator_worker.js").matchAll(/"([^"\n]+\.(?:js|wasm|bin))"/g)].map((m) => m[1]),
     ...[...read("js/app/ui.js").matchAll(/new Worker\("([^"]+)"\)/g)].map((m) => m[1]),
   ];
-  assert.equal(refs.length, 14);
+  assert.equal(refs.length, 24);
   for (const ref of refs) {
     assert.doesNotMatch(ref, /^(\/|https?:)/);
     assert.ok(fs.existsSync(path.join(web, ref)), "not in dist/: " + ref);

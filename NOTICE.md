@@ -27,6 +27,12 @@ run inside the emulated PC.
 changed here. The look of the page also comes from pce_MAC: `web/style.css`, the layout of
 `web/index.html`, `web/vendor/` and `web/assets/`.
 
+## pce_ST
+
+The floppy library, the hard-disk panel, the remote sync and the FAT12 floppy code, with
+their tests, come from pce_ST (GPL v2, by Leo Rivas), renamed and adapted. Its library
+comes from jsA8E, by the same author.
+
 ## Font Awesome Free
 
 Icons of the page, `web/vendor/fontawesome/` (version 6.5.1,

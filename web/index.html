@@ -20,13 +20,14 @@
               <span class="tt-credits">Project supervision: Leonel Rivas. Programming: Claude (Anthropic), through Claude Code.</span><br />
               Emulation core: v86. BIOS: SeaBIOS and VGABIOS.<br />
               <em>Icons by Font Awesome Free</em><br />
-              There is no sound yet. Your disks are kept in this browser, and what the PC
-              writes is saved while it runs. Download the disks that you cannot lose: the
-              browser can delete its data.
+              There is no sound yet. Floppies and hard disks are kept in this browser, and what
+              the PC writes is saved while it runs; a CD is not kept. Download what you cannot
+              lose: the browser can delete its data.
 
               <div class="tt-section">
                 <span class="tt-heading">Keyboard</span>
-                Type normally on your keyboard while the screen has focus.
+                Type normally on your keyboard while the screen has focus.<br />
+                F1 to F12: move the pointer to the top of the screen (or touch it).
               </div>
 
               <div class="tt-section">
@@ -46,7 +47,8 @@
                   <span class="tt-icon"><i class="fa-solid fa-expand"></i> display fullscreen</span>
                   <span class="tt-icon"><i class="fa-solid fa-window-maximize"></i> workspace fullscreen</span>
                   <span class="tt-icon"><i class="fa-solid fa-computer-mouse"></i> capture the mouse</span>
-                  <span class="tt-icon"><i class="fa-solid fa-box-archive"></i> disk library</span>
+                  <span class="tt-icon"><i class="fa-solid fa-hard-drive"></i> floppy library</span>
+                  <span class="tt-icon"><i class="fa-solid fa-server"></i> hard disks</span>
                 </div>
               </div>
             </span>
@@ -62,39 +64,29 @@
               <button id="reset" class="primaryIconBtn" disabled title="Restart the PC. The disks stay in." aria-label="Restart the PC."><i class="fa-solid fa-rotate-right"></i></button>
               <button id="power" class="primaryIconBtn" disabled title="Turn the PC off. The page keeps the disks." aria-label="Turn the PC off."><i class="fa-solid fa-power-off"></i></button>
             </div>
-            <label class="fileBtn fileBtnPrimary" title="Floppy disk image for drive A.">
-              <input type="file" id="floppy" accept=".img,.ima,.flp,.vfd" aria-label="Floppy disk image" />
+            <label class="fileBtn fileBtnPrimary" title="Insert a floppy disk image in drive A. It goes into the floppy library.">
+              <input type="file" id="floppy" accept=".img,.ima,.flp,.vfd,application/octet-stream" aria-label="Floppy disk image" />
               <span><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> <b id="floppyName" class="fileName" data-empty="Floppy A">Floppy A</b></span>
             </label>
             <div class="iconControls iconControlsPrimary">
               <button id="eject" class="primaryIconBtn" disabled title="Eject the floppy from drive A." aria-label="Eject floppy A."><i class="fa-solid fa-eject"></i></button>
               <button id="savefloppy" class="primaryIconBtn" disabled title="Download the floppy with the changes that the PC made." aria-label="Download the floppy."><i class="fa-solid fa-download"></i></button>
             </div>
-            <label class="fileBtn fileBtnPrimary" title="Hard disk image.">
-              <input type="file" id="harddisk" accept=".img,.hdd,.raw" aria-label="Hard disk image" />
-              <span><i class="fa-solid fa-hard-drive" aria-hidden="true"></i> <b id="diskName" class="fileName" data-empty="Hard disk">Hard disk</b></span>
-            </label>
-            <button id="savedisk" class="primaryIconBtn" disabled title="Download the hard disk." aria-label="Download the hard disk."><i class="fa-solid fa-download"></i></button>
-            <label class="fileBtn fileBtnPrimary" title="CD-ROM image.">
+            <label class="fileBtn fileBtnPrimary" title="CD-ROM image. It is not kept: it stays in the drive until you turn the PC off.">
               <input type="file" id="cdrom" accept=".iso" aria-label="CD-ROM image" />
               <span><i class="fa-solid fa-compact-disc" aria-hidden="true"></i> <b id="cdName" class="fileName" data-empty="CD-ROM">CD-ROM</b></span>
-            </label>
-            <label class="toolbarSelectWrap" title="An empty hard disk, when you choose no file.">
-              <span>New disk</span>
-              <select id="blank" class="toolbarSelect">
-                <option value="0">none</option>
-                <option value="64">64 MB</option>
-                <option value="256">256 MB</option>
-                <option value="512">512 MB</option>
-                <option value="1024">1 GB</option>
-              </select>
             </label>
             <div class="iconControls iconControlsPrimary">
               <button id="btnFullscreen" class="primaryIconBtn" title="Show the screen in fullscreen." aria-label="Show the screen in fullscreen."><i class="fa-solid fa-expand"></i></button>
               <button id="btnAppFullscreen" class="primaryIconBtn" title="Show the whole page in fullscreen." aria-label="Show the whole page in fullscreen."><i class="fa-solid fa-window-maximize"></i></button>
-              <button id="btnLibrary" class="primaryIconBtn toggle-btn active" title="Hide the disk library." aria-label="Hide the disk library." aria-pressed="true"><i class="fa-solid fa-box-archive"></i></button>
               <button id="btnMouse" class="primaryIconBtn toggle-btn" disabled title="Capture the mouse for the PC (Esc releases it)." aria-label="Capture the mouse." aria-pressed="false"><i class="fa-solid fa-computer-mouse"></i></button>
+              <button id="btnDiskLibrary" class="primaryIconBtn toggle-btn" title="Show the floppy library." aria-label="Show the floppy library." aria-pressed="false"><i class="fa-solid fa-hard-drive"></i></button>
+              <button id="btnHardDisks" class="primaryIconBtn toggle-btn" title="Show the hard disks." aria-label="Show the hard disks." aria-pressed="false"><i class="fa-solid fa-server"></i></button>
             </div>
+          </div>
+          <div class="layoutSchemeControls" role="group" aria-label="Presentation layout">
+            <button id="btnLayoutEmulation" class="layoutSchemeBtn" type="button" data-layout-scheme="emulation" aria-pressed="false" title="Use the Emulation layout: the screen alone." aria-label="Use the Emulation layout."><i class="fa-solid fa-display" aria-hidden="true"></i></button>
+            <button id="btnLayoutWork" class="layoutSchemeBtn" type="button" data-layout-scheme="work" aria-pressed="false" title="Use the Work layout: the floppy library next to the screen." aria-label="Use the Work layout."><i class="fa-solid fa-briefcase" aria-hidden="true"></i></button>
           </div>
           <button id="btnControlsCollapse" class="toolbarCollapseBtn" type="button" title="Show more settings." aria-label="Show more settings." aria-expanded="false" aria-controls="secondaryControls">
             <i class="fa-solid fa-chevron-down"></i>
@@ -124,39 +116,302 @@
       </div>
     </header>
 
-    <main class="layout">
+    <main class="layout" data-layout-scheme="work">
       <section class="screenPanel">
         <div class="screenViewport">
           <canvas id="screen" width="720" height="400" tabindex="0"></canvas>
           <div class="screenOverlay">
             <div id="status" class="statusLine" role="status">Choose a floppy, a hard disk or a CD-ROM, then press Start.</div>
+            <div id="functionKeys" class="functionKeys" role="group" aria-label="Function keys">
+              <div class="functionKeysBar">
+                <button type="button" class="functionKey" tabindex="-1" data-code="F1" title="F1"><span>F1</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F2" title="F2"><span>F2</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F3" title="F3"><span>F3</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F4" title="F4"><span>F4</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F5" title="F5"><span>F5</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F6" title="F6"><span>F6</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F7" title="F7"><span>F7</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F8" title="F8"><span>F8</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F9" title="F9"><span>F9</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F10" title="F10"><span>F10</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F11" title="F11"><span>F11</span></button>
+                <button type="button" class="functionKey" tabindex="-1" data-code="F12" title="F12"><span>F12</span></button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
-      <section id="libraryPanel" class="libraryPanel" aria-label="Disk library">
-        <div class="library-titlebar">
-          <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
-          <span class="library-title">Disk Library</span>
-          <span id="libraryUsage" class="library-usage"></span>
+      <div id="layoutSplitter" class="layoutSplitter" role="separator" aria-orientation="vertical" aria-label="Resize library and emulator columns" aria-valuemin="20" aria-valuemax="60" aria-valuenow="34" tabindex="0" title="Drag to resize the library and emulator columns"><span aria-hidden="true"></span></div>
+      <div class="layoutTools" aria-label="Tool panels">
+      <section id="diskLibraryPanel" class="disklibPanel" hidden aria-label="Floppy library">
+        <div class="disklib-titlebar">
+          <i class="fa-solid fa-hard-drive disklib-title-icon"></i>
+          <span class="disklib-title-text">Floppy Library</span>
+          <span class="disklib-current-path" aria-live="polite">Library</span>
+          <span class="disklib-status" aria-live="polite"></span>
+          <button type="button" class="disklib-btn disklib-remote-btn" title="Remote sync: not configured" aria-label="Remote sync: not configured">
+            <span class="remote-led" data-state="off" aria-hidden="true"></span>
+            <span class="disklib-remote-label">Configure</span>
+          </button>
+          <button type="button" class="disklib-btn disklib-remote-settings-btn" title="Remote sync settings" aria-label="Remote sync settings">
+            <i class="fa-solid fa-gear" aria-hidden="true"></i>
+          </button>
         </div>
-        <div class="library-toolbar">
-          <button id="libraryAdd" class="library-btn" type="button" title="Add disk images to the library."><i class="fa-solid fa-upload" aria-hidden="true"></i> Add files</button>
-          <input type="file" id="libraryFiles" accept=".img,.ima,.flp,.vfd,.hdd,.raw,.iso" multiple hidden />
-          <select id="libraryNewSize" aria-label="Size of the new hard disk">
+        <div class="disklib-mounted-panel">
+          <div class="disklib-mounted-title"><i class="fa-solid fa-plug"></i> Mounted devices</div>
+          <div class="disklib-mounted-list"></div>
+        </div>
+        <div class="disklib-toolbar">
+          <button class="disklib-btn disklib-upload-btn" title="Upload floppy images (.img, .ima, .flp, .vfd)" aria-label="Upload floppy images">
+            <i class="fa-solid fa-upload" aria-hidden="true"></i>
+          </button>
+          <input type="file" class="disklib-upload-input" accept=".img,.ima,.flp,.vfd,application/octet-stream" multiple hidden />
+          <button class="disklib-btn disklib-new-folder-btn" title="Create a folder" aria-label="Create a folder">
+            <i class="fa-solid fa-folder-plus" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-new-floppy-btn" title="Create a blank 1.44 MB floppy in the current folder" aria-label="Create a blank 1.44 MB floppy in the current folder">
+            <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-from-files-btn" title="Create a floppy from files you choose (programs and data together)" aria-label="Create a floppy from files">
+            <i class="fa-solid fa-file-zipper" aria-hidden="true"></i>
+          </button>
+          <input type="file" class="disklib-from-files-input" multiple hidden />
+          <button class="disklib-btn disklib-from-folder-btn" title="Create a floppy from a folder on your computer (subfolders are kept)" aria-label="Create a floppy from a folder">
+            <i class="fa-solid fa-folder-tree" aria-hidden="true"></i>
+          </button>
+          <input type="file" class="disklib-from-folder-input" webkitdirectory hidden />
+          <span class="disklib-toolbar-sep"></span>
+          <button class="disklib-btn disklib-sel-all-btn" title="Select all library entries" aria-label="Select all library entries">
+            <i class="fa-solid fa-check-double" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-sel-none-btn" title="Deselect all library entries" aria-label="Deselect all library entries">
+            <i class="fa-regular fa-square" aria-hidden="true"></i>
+          </button>
+          <span class="disklib-toolbar-sep"></span>
+          <button class="disklib-btn disklib-dl-sel-btn" title="Download selected images" aria-label="Download selected images" disabled>
+            <i class="fa-solid fa-download" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-btn-danger disklib-del-sel-btn" title="Delete selected images" aria-label="Delete selected images" disabled>
+            <i class="fa-solid fa-trash" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-trash-btn" title="Open recoverable trash" aria-label="Open recoverable trash">
+            <i class="fa-solid fa-trash-can-arrow-up" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-btn-danger disklib-purge-trash-btn" title="Purge all trash" aria-label="Purge all trash">
+            <i class="fa-solid fa-fire" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-btn-danger disklib-purge-old-trash-btn" title="Purge trash older than..." aria-label="Purge trash older than...">
+            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+          </button>
+          <span class="disklib-toolbar-sep"></span>
+          <button class="disklib-btn disklib-export-btn" title="Export the complete library" aria-label="Export the complete library">
+            <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-workspace-export-btn" title="Export mounted workspace" aria-label="Export mounted workspace">
+            <i class="fa-solid fa-hard-drive"></i>
+          </button>
+          <button class="disklib-btn disklib-storage-btn" title="Show browser storage capacity" aria-label="Show browser storage capacity">
+            <i class="fa-solid fa-database" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-import-btn" title="Import a complete library package" aria-label="Import a complete library package">
+            <i class="fa-solid fa-file-import" aria-hidden="true"></i>
+          </button>
+          <button class="disklib-btn disklib-cancel-btn" title="Cancel the active library operation" aria-label="Cancel the active library operation" disabled>
+            <i class="fa-solid fa-stop" aria-hidden="true"></i>
+          </button>
+          <input type="file" class="disklib-import-input" accept=".v86pc,application/zip,application/octet-stream" hidden />
+        </div>
+        <div class="disklib-atr-view" hidden>
+          <div class="disklib-atr-toolbar">
+            <button class="disklib-btn disklib-atr-back-btn" type="button" title="Back to library" aria-label="Back to library">
+              <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+            </button>
+            <button class="disklib-btn disklib-atr-up-btn" type="button" title="Parent folder" aria-label="Parent folder" disabled>
+              <i class="fa-solid fa-turn-up" aria-hidden="true"></i>
+            </button>
+            <span class="disklib-atr-title"></span>
+            <span class="disklib-flex"></span>
+            <button class="disklib-btn disklib-atr-add-files-btn" type="button" title="Add files to this folder of the floppy" aria-label="Add files to the floppy">
+              <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i>
+            </button>
+            <input type="file" class="disklib-atr-add-files-input" multiple hidden />
+            <button class="disklib-btn disklib-atr-add-folder-btn" type="button" title="Add a folder (with its subfolders) to this folder of the floppy" aria-label="Add a folder to the floppy">
+              <i class="fa-solid fa-folder-plus" aria-hidden="true"></i>
+            </button>
+            <input type="file" class="disklib-atr-add-folder-input" webkitdirectory hidden />
+            <button class="disklib-btn disklib-atr-download-btn" type="button" title="Download the floppy image" aria-label="Download the floppy image">
+              <i class="fa-solid fa-download" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div class="disklib-atr-info" aria-live="polite"></div>
+          <div class="disklib-atr-content">
+            <div class="disklib-atr-cols-header">
+              <span>Name</span>
+              <span>Size</span>
+              <span>Type</span>
+              <span></span>
+              <span></span>
+            </div>
+            <div class="disklib-atr-list"></div>
+          </div>
+          <div class="disklib-atr-preview" hidden>
+            <div class="disklib-atr-preview-title"></div>
+            <pre class="disklib-atr-preview-text"></pre>
+          </div>
+        </div>
+        <div class="disklib-drop-zone">
+          <div class="disklib-table-scroll">
+            <div class="disklib-cols-header">
+              <span class="disklib-col disklib-col-chk"><input type="checkbox" class="disklib-master-chk" title="Select or deselect all" /></span>
+              <span class="disklib-col disklib-col-name">Name</span>
+              <span class="disklib-col disklib-col-drive">A:</span>
+              <span class="disklib-col disklib-col-drive">B:</span>
+              <span class="disklib-col disklib-col-actions"></span>
+            </div>
+            <div class="disklib-list"></div>
+          </div>
+          <div class="disklib-drop-hint"><i class="fa-solid fa-upload"></i> Drop floppy images here</div>
+        </div>
+        <div class="disklib-searchbar">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input class="disklib-search-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search library..." aria-label="Search library" />
+          <select class="disklib-filter-type" aria-label="Filter by type" title="Filter by type">
+            <option value="all">All types</option>
+            <option value="img">IMG</option>
+          </select>
+          <select class="disklib-filter-status" aria-label="Filter by status" title="Filter by status">
+            <option value="all">All status</option>
+            <option value="mounted">Mounted</option>
+            <option value="dirty">Dirty</option>
+            <option value="clean">Clean</option>
+          </select>
+          <select class="disklib-sort" aria-label="Sort library" title="Sort library">
+            <option value="name">Name</option>
+            <option value="type">Type</option>
+            <option value="size">Size</option>
+            <option value="modified">Modified</option>
+          </select>
+        </div>
+        <div class="disklib-statusbar">
+          <span class="disklib-stat-count">0 files</span>
+          <span class="disklib-stat-sep">|</span>
+          <span class="disklib-stat-sel" hidden></span>
+          <span class="disklib-stat-info" aria-live="polite"></span>
+          <span class="disklib-flex"></span>
+          <span class="disklib-stat-total"></span>
+        </div>
+      </section>
+      <dialog class="remoteSyncDialog" aria-labelledby="remoteSyncTitle">
+        <form class="remote-form" method="dialog">
+          <h2 id="remoteSyncTitle">Remote workspace sync (WebDAV)</h2>
+          <label>WebDAV folder URL
+            <input type="url" class="remote-url" placeholder="https://server/remote.php/dav/files/USER/V86_PC/" autocomplete="off" spellcheck="false" />
+          </label>
+          <label>What to synchronize
+            <select class="remote-scope">
+              <option value="workspace">Mounted disks only (one workspace.v86pc file)</option>
+              <option value="library">Whole library (incremental: library.json + blobs/)</option>
+            </select>
+          </label>
+          <label>User
+            <input type="text" class="remote-user" autocomplete="username" spellcheck="false" />
+          </label>
+          <label>Application password
+            <input type="password" class="remote-password" autocomplete="off" />
+          </label>
+          <label class="remote-check">
+            <input type="checkbox" class="remote-remember" />
+            Remember the password on this device (stored unencrypted in this browser; use a revocable application password)
+          </label>
+          <label class="remote-check">
+            <input type="checkbox" class="remote-auto" checked />
+            Check the remote automatically; sync after 5 minutes without activity
+          </label>
+          <p class="remote-message" aria-live="polite"></p>
+          <div class="remote-actions">
+            <button type="button" class="disklib-btn remote-connect">Connect</button>
+            <button type="button" class="disklib-btn remote-cleanup" hidden title="Deletes remote files that no library entry references (older than 7 days). Needs DELETE in the server CORS methods.">Clean up remote</button>
+            <button type="button" class="disklib-btn remote-forget">Disconnect and forget</button>
+            <button type="button" class="disklib-btn remote-close">Close</button>
+          </div>
+        </form>
+      </dialog>
+      <section id="hardDiskPanel" class="snapshotPanel hardDiskPanel" hidden aria-label="Hard disks">
+        <div class="snapshot-titlebar">
+          <i class="fa-solid fa-server snapshot-title-icon"></i>
+          <span class="snapshot-title-text">Hard disks</span>
+          <span class="snapshot-title-meta">C: and D:, up to 1 GB</span>
+        </div>
+        <div class="snapshot-toolbar">
+          <label class="snapshot-label" for="hdNewName">New</label>
+          <input id="hdNewName" class="hd-new-name" type="text" value="Hard disk.img" maxlength="64" aria-label="Name of the new hard disk" />
+          <select class="hd-size" aria-label="Size of the new hard disk">
             <option value="64">64 MB</option>
-            <option value="256" selected>256 MB</option>
-            <option value="512">512 MB</option>
+            <option value="256">256 MB</option>
+            <option value="512" selected>512 MB</option>
             <option value="1024">1 GB</option>
           </select>
-          <button id="libraryNew" class="library-btn" type="button" title="Make an empty hard disk."><i class="fa-solid fa-plus" aria-hidden="true"></i> New disk</button>
+          <button type="button" class="snapshot-btn hd-create" title="Create an empty hard disk. Use fdisk and format in the PC.">Create</button>
+          <span class="snapshot-toolbar-sep"></span>
+          <button type="button" class="snapshot-btn hd-upload" title="Add a hard-disk image (raw, 512-byte sectors, up to 1 GB) to the library.">
+            <i class="fa-solid fa-upload" aria-hidden="true"></i>&nbsp;Upload
+          </button>
+          <input type="file" class="hd-upload-input" hidden />
+          <button type="button" class="snapshot-btn hd-from-server" disabled title="Connect remote sync in the floppy library first.">
+            <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i>&nbsp;From server
+          </button>
         </div>
-        <ul id="libraryList" class="library-list"></ul>
+        <div class="snapshot-body hd-units">
+          <div class="snapshot-card hd-unit" data-unit="0">
+            <div class="snapshot-card-label">C: <span class="disklib-mounted-activity hd-led" data-unit="0" title="No activity" aria-label="No activity"></span></div>
+            <div class="snapshot-card-value hd-unit-name is-empty">Empty</div>
+            <div class="snapshot-card-meta hd-unit-meta">No disk.</div>
+            <button type="button" class="snapshot-btn hd-unmount" disabled>Unmount</button>
+          </div>
+          <div class="snapshot-card hd-unit" data-unit="1">
+            <div class="snapshot-card-label">D: <span class="disklib-mounted-activity hd-led" data-unit="1" title="No activity" aria-label="No activity"></span></div>
+            <div class="snapshot-card-value hd-unit-name is-empty">Empty</div>
+            <div class="snapshot-card-meta hd-unit-meta">Mount a disk in C: first.</div>
+            <button type="button" class="snapshot-btn hd-unmount" disabled>Unmount</button>
+          </div>
+        </div>
+        <ul class="hd-list" aria-label="Hard disks in the library"></ul>
+        <div class="snapshot-statusbar">
+          <span class="hd-status snapshot-status">Ready.</span>
+        </div>
+        <dialog class="hd-restart-dialog" aria-labelledby="hdRestartTitle">
+          <h2 id="hdRestartTitle">Restart the machine?</h2>
+          <p class="hd-restart-text"></p>
+          <div class="hd-restart-actions">
+            <button type="button" class="snapshot-btn hd-restart-now">Restart now</button>
+            <button type="button" class="snapshot-btn hd-restart-later">Later</button>
+          </div>
+        </dialog>
+        <dialog class="hd-server-dialog" aria-labelledby="hdServerTitle">
+          <h2 id="hdServerTitle">Hard disks on the server</h2>
+          <p class="hd-server-text">Folder harddisks/ of the remote-sync folder. A disk you add here becomes a new disk in the library.</p>
+          <ul class="hd-server-list" aria-label="Hard disks on the server"></ul>
+          <div class="hd-restart-actions">
+            <button type="button" class="snapshot-btn hd-server-close">Close</button>
+          </div>
+        </dialog>
       </section>
+      </div>
     </main>
 
     <script src="js/core/keymap.js"></script>
+    <script src="js/core/floppy_image.js"></script>
+    <script src="js/core/library_archive.js"></script>
+    <script src="js/core/library_package.js"></script>
     <script src="js/core/disk_library.js"></script>
-    <script src="js/app/library_ui.js"></script>
+    <script src="js/core/hd_library.js"></script>
+    <script src="js/app/disk_library_ui.js"></script>
+    <script src="js/app/remote_workspace.js"></script>
+    <script src="js/app/remote_library.js"></script>
+    <script src="js/app/remote_sync_ui.js"></script>
+    <script src="js/app/hd_remote.js"></script>
+    <script src="js/app/harddisk_ui.js"></script>
+    <script src="js/app/function_keys_ui.js"></script>
     <script src="js/app/ui.js"></script>
   </body>
 </html>

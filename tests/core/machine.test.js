@@ -101,6 +101,24 @@ test("mips sets how many instructions one frame runs", async () => {
   assert.ok(Math.abs(counts[1] - 24e6) < 3e5, "24 MIPS ran " + counts[1]);
 });
 
+test("a host that is too slow runs fewer instructions and keeps the time", async () => {
+  // A host clock that gives each frame room for only a few slices of the CPU.
+  let host = 0;
+  const machine = await boot({ floppyA: sectors.floppy([0x40, 0xeb, 0xfd]), mips: 10000, hostNow: () => (host += 3) });
+  await machine.stepFrames(60);
+  assert.ok(Math.abs(machine.time() - 1000) < 1, "one second in 60 frames: " + machine.time());
+  assert.ok(machine.host.clock.instructions < 10000 * 1000 * 1000 / 2, "not the full quota");
+});
+
+test("a host that is fast enough is not changed by its own clock", async () => {
+  const run = async (options) => {
+    const machine = await boot(Object.assign({ floppyA: sectors.floppy([0x40, 0xeb, 0xfd]), mips: 6 }, options));
+    await machine.stepFrames(30);
+    return machine.stateHash();
+  };
+  assert.equal(await run({ hostNow: () => 0 }), await run({}));
+});
+
 test("a saved state goes back and then repeats the same run", async () => {
   const machine = await boot({ floppyA: sectors.echo() });
   await machine.stepFrames(400);
@@ -274,6 +292,24 @@ test("a CD goes in and out while the machine runs", async () => {
   assert.equal(machine.cpu.devices.cdrom.buffer.byteLength, 4096);
   machine.ejectCdrom();
   assert.ok(!machine.cpu.devices.cdrom.buffer);
+});
+
+test("a second hard disk is D: and keeps its own writes; without a first one it is not there", async () => {
+  const hardDisk = new Uint8Array(1024 * 1024), hardDisk2 = new Uint8Array(2 * 1024 * 1024);
+  const machine = await boot({ floppyA: sectors.writeSector(0x81), hardDisk, hardDisk2 });
+  await waitFor(machine, () => machine.readHardDisk(1)[512 + 510] === 0x55);
+  assert.equal(machine.readHardDisk(0)[512 + 510], 0);
+  assert.equal(machine.takeChanges("hardDisk"), null);
+  assert.deepEqual(machine.takeChanges("hardDisk2").chunks, [0]);
+  assert.equal((await boot({ hardDisk2 })).readHardDisk(1), null);
+});
+
+test("the machine reports what the disks did, once", async () => {
+  const machine = await boot({ floppyA: sectors.writeSector(0x80), hardDisk: new Uint8Array(1024 * 1024) });
+  await waitFor(machine, () => machine.readHardDisk()[512 + 510] === 0x55);
+  const activity = machine.takeActivity().map((a) => a.kind + a.unit + ":" + a.operation);
+  assert.ok(activity.includes("floppy0:read") && activity.includes("hdd0:write"), activity.join());
+  assert.deepEqual(machine.takeActivity(), []);
 });
 
 run();

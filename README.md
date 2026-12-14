@@ -27,12 +27,17 @@ The first build downloads Closure Compiler from Maven (v86's Makefile does it).
 node scripts/serve.js            # http://127.0.0.1:8080/
 ```
 
-Choose a bootable floppy, hard disk or CD-ROM image and press the play button. The disks
-that you choose are kept in the disk library of the browser (the panel at the left), and
-what the PC writes on them is saved while it runs. Memory
-and speed are in the second row of the toolbar (the arrow at the right). To install
-MS-DOS, choose its first floppy and a new hard disk, and insert the next floppies with
-"Floppy A" while the PC runs. Download the disks that you cannot lose: a browser can delete its data.
+Choose a bootable floppy or CD-ROM image and press the play button.
+
+- **Floppies:** the floppy library (left column) keeps them in the browser, with folders,
+  revisions, a trash, export and import, and remote sync (WebDAV). Drives A: and B:.
+- **Hard disks:** their own panel (server button). Create an empty disk of up to 1 GB or
+  upload one, and mount it in C: or D: before you start the PC. To install a system, use
+  `fdisk` and `format` in the PC. What the PC writes is saved while it runs.
+- **CD-ROM:** the toolbar button. The CD is not kept: it stays until you turn the PC off.
+  Memory and speed are in the second row of the toolbar (the arrow at the right).
+
+Download what you cannot lose: a browser can delete its data.
 
 ## Make a distribution
 
@@ -49,7 +54,7 @@ chooses another output folder.
 ## Test
 
 ```bash
-node tests/library/disk_library.test.js
+for t in tests/library/*.test.js; do node $t || break; done
 for t in build build_dist keymap serve; do node tests/scripts/$t.test.js || break; done
 node tests/core/machine.test.js               # --only=<part of a name> runs one test
 node tests/browser/browser.test.js            # needs Chrome or Chromium

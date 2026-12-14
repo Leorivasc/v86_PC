@@ -213,24 +213,29 @@ Open: which system the page starts with (FreeDOS in the site means to publish it
 license and sources); hard disks larger than memory allows (a snapshot and each read
 copy the whole disk).
 
-## Disk library (2026-12-12)
+## Libraries as in the sibling projects (2026-12-12)
 
-The user asked for it first, to have a test bench.
+The user asked for the same function and look as `pce_ST` and `pce_MAC`, hard disks in
+their own panel, and no CDs in a library. This replaces the first disk library of the day.
 
-- `web/js/core/disk_library.js`: floppies, hard disks and CDs in IndexedDB, in chunks of
-  256 KB; a chunk that is not stored is zeros. The page and the worker both use it.
-  It is new code, not the library of `pce_MAC`: that one holds whole images in memory and
-  keeps revisions, which does not work for CDs and large disks.
-- The machine reports the parts that the guest wrote (`takeChanges`). The worker saves them
-  every 2 s, on eject and on turn off. A tab that closes loses at most the last seconds.
-- A disk that runs is locked for other tabs (`navigator.locks`); a CD is not (only read).
-- A CD can be changed while the PC runs; a hard disk cannot.
-- **Limit: 1 GB for a new hard disk.** Measured in Chrome: a 2 GB image cannot be read back
-  into one buffer. Real sizes tried: a 600 MB CD from a file (import 26 s) with a 1 GB
-  disk starts in 3 s.
-- One copy per disk: "Make a copy" keeps a state that you want to go back to. No revisions,
-  no folders, no export of the whole library yet.
-- The browser tests open each page with `?library=<name>`, so each has its own library.
+| Part | Files | From |
+|---|---|---|
+| Floppy library (folders, revisions, trash, packages, contents, add files) | `disk_library.js`, `disk_library_ui.js`, `library_package.js`, `library_archive.js` | `pce_ST`, renamed |
+| Floppy images (FAT12) | `floppy_image.js` | `pce_ST` `st_image.js`; 1.44 MB with a PC boot sector |
+| Remote sync (WebDAV) | `remote_workspace.js`, `remote_library.js`, `remote_sync_ui.js`, `hd_remote.js` | `pce_ST`, renamed |
+| Hard-disk panel | `harddisk_ui.js` | `pce_ST`; the parts that talk to the machine are new |
+| Hard-disk store | `hd_library.js` | new: chunks of 256 KB, only changed chunks are saved, up to 1 GB |
+| Page layout and style | `index.html`, `style.css` | `pce_MAC` |
+
+- Package files end in `.v86pc`; floppy types are one: `.img` (`.ima`, `.flp`, `.vfd` are
+  renamed). Program files (`.prg`) and Pasti images of the ST are removed.
+- IndexedDB: `v86_pc_floppy_library` and `v86_pc_hd_library`. The first library of the
+  day (`v86_pc_disk_library`) is not read any more; its disks must be added again.
+- The CD is a choice of the session: turning the PC off takes it out. A restart for new
+  hard disks keeps it.
+- D: needs a disk in C: (v86 attaches no second disk alone).
+- A running hard disk is locked for other tabs.
+- Not ported: snapshots, screen keyboard, sync tests against a real WebDAV server.
 
 ## The look of the page (2026-12-12)
 
@@ -268,7 +273,9 @@ must say where the source code is.
 
 ## Not verified
 
-- The disk library in Firefox and Safari; what a browser does when its storage is full.
+- The libraries in Firefox and Safari; what a browser does when its storage is full.
+- Remote sync against a real WebDAV server (only with the mock of the tests).
+- D: in a real DOS or Windows; the panel's upload to and from the server.
 - The question of the browser before a running tab closes.
 - The mouse button of the page (headless Chrome gives no Pointer Lock test here).
 - `dist/` on a real Apache server (`.htaccess`).
@@ -312,3 +319,69 @@ project has a shell (ask the user first).
 On 2026-12-12 Claude read the `pce_MAC` notes, requirements, porting plan and core API,
 and the `CLAUDE.md` files of the three projects. Of `pce_ST` also the start of its README
 and the headings of its notes. Of `A8E` also part of its README.
+
+## Floppy images with a note at the end (2026-12-12)
+
+The user's `cd-driver-1.25.img` did not mount: it has 1.44 MB plus 1024 bytes of text
+(`[FileVersion 002] [Description ...]`) that an imaging program added.
+
+**Decision of the user:** repair the disk file, do not add an exception to the program.
+The page accepts only exact floppy sizes. To repair such a file, keep only the size of
+the disk: `head -c 1474560 bad.img > good.img`.
+
+## Windows 3.11 for Workgroups stops at its logo (2026-12-13, user's install)
+
+DOS 6.22 and Windows for Workgroups 3.11 install. `win` stops at the logo; `win /n` (no
+network) starts. Cause: setup wrote `INTERRUPT=3` for the NE2000 card in
+`C:\WINDOWS\PROTOCOL.INI`, but the emulated card (PCI, port 0x300) uses interrupt 10.
+With `INTERRUPT=10` in a copy of the disk, Windows starts to the network login box.
+This is a setting in the guest: no change to the program. The card has no connection to
+any network.
+
+## Mouse floppy and input inside Windows 3.11 (2026-12-13)
+
+- `mouse_6.20.img` is a 720 KB disk in a 1.44 MB file. v86 takes the geometry from the
+  file size, so DOS reads the wrong sectors (general failure, then `install` hangs).
+  Repaired copy: the first 737280 bytes. With it the installer starts.
+- **Open:** in a copy of the user's disk, `win /n` starts, but keyboard and mouse do
+  nothing inside Windows. At startup Windows masks IRQ 1 (PIC mask 0x45), writes the
+  keyboard command `F3`, and the `FA` answer stays in the controller (status 0x11). It is
+  never read, so later keys and all mouse packets wait behind it.
+  Not the cause: the moment when `Enter` is released, the JIT, the network card interrupt.
+  Not yet checked: whether the user's keyboard works in Windows; upstream v86 reports.
+
+Later on 2026-12-13, tests by the user:
+
+- The same disk in the official v86 demo (copy.sh) also has no keyboard and mouse inside
+  Windows, so our wrapper is not the cause of this hang. The demo felt faster and our
+  page has input lag when typing: the virtual clock and the run loop are not measured.
+- **Windows 3.1 works; Windows for Workgroups 3.11 does not.**
+
+## Speed: the time of the PC on a slow host (2026-12-13)
+
+Measured in the user's Chrome with Windows on the screen at "Pentium" (150 MIPS): the host
+ran 35 MIPS. The clock counts instructions, so the time of the PC ran at 23 % of real
+time: 14 pictures per second and slow input. Now the page gives `hostNow` to the machine:
+a frame gets 12 ms of host time, then the clock moves to the end of the frame. A slow
+host runs fewer instructions and keeps the time; runs without `hostNow` (tests) stay
+repeatable. Tests in `tests/core/machine.test.js`. The clock is v86's wrapper of this
+project only, so the sibling projects are not affected.
+Not measured: the input lag after the change, and why the host reaches only 35 MIPS in
+Windows (the profile shows the interpreter and the compiler's tables).
+
+Measured after the change (2026-12-13), Windows graphical 640x480 in the user's Chrome:
+the time of the PC 99 % of real time (before: 23 %), 60 pictures per second (before: 14),
+29 MIPS. The selected speed was 50 MIPS (worked out from the clock, not read), not 150 as
+before, so the two runs differ in that setting too. Not verified: input lag.
+
+## Status line and function keys (2026-12-13)
+
+- The status line is in the lower right corner of the screen: on the left it covered the
+  DOS prompt.
+- F1 to F12 are on a bar over the top of the screen (`web/js/app/function_keys_ui.js`). It
+  shows while the pointer is over that band, or 3 seconds after a touch. The keys go the
+  same way as the keys of the real keyboard, so Alt and Ctrl held on the keyboard work
+  with them.
+- With the mouse not captured, a click in the top 56 pixels of the screen area gives the
+  keyboard to the screen but does not capture the mouse.
+- Not verified: touch devices, Firefox, Safari.

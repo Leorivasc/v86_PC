@@ -42,6 +42,22 @@ const pixel = (page, x, y) => page.evaluate(
 const litPixels = (page, width, height) => page.evaluate(
   `document.getElementById("screen").getContext("2d").getImageData(0, 0, ${width}, ${height}).data.filter((v, i) => i % 4 === 0 && v > 100).length`);
 
+// Makes an empty hard disk in the hard-disk panel and puts it in C:.
+async function newDisk(page, megabytes) {
+  await page.evaluate(`(() => {
+    if (document.getElementById("hardDiskPanel").hidden) document.getElementById("btnHardDisks").click();
+    document.querySelector(".hd-size").value = "${megabytes}";
+  })()`);
+  const count = await page.evaluate('document.querySelectorAll(".hd-item").length');
+  await page.waitFor('!document.querySelector(".hd-create").disabled', 10000, "panel ready");
+  await page.evaluate('document.querySelector(".hd-create").click()');
+  await page.waitFor(`document.querySelectorAll(".hd-item").length === ${count + 1} && !document.querySelector(".hd-mount-c").disabled || document.querySelectorAll(".hd-item").length === ${count + 1}`, 30000, "created");
+  await page.evaluate(`[...document.querySelectorAll(".hd-item")].pop().querySelector(".hd-mount-c").click()`);
+  await page.waitFor('!document.querySelector(\'.hd-unit[data-unit="0"] .hd-unmount\').disabled', 30000, "in C:");
+}
+const diskByte = (page) => page.evaluate('V86_PCPage.call("readHardDisk", 0).then((d) => [d.length / 1048576, d[1023]])');
+const written = (page) => page.waitFor('V86_PCPage.call("readHardDisk", 0).then((d) => d[1023] === 0xaa)', 30000, "the write");
+
 async function boot(page, image) {
   await choose(page, "floppy", image);
   await click(page, "start");
@@ -84,6 +100,45 @@ test("the keys of the real keyboard reach the PC", async (page) => {
   await screenHas(page, "hi");
 });
 
+const keysShown = 'document.getElementById("functionKeys").classList.contains("visible")';
+const centerOf = async (page, selector) => {
+  const r = await rect(page, selector);
+  return [r.x + r.width / 2, r.y + r.height / 2];
+};
+
+test("the function keys show over the top of the screen, and F1 to F12 reach the PC", async (page) => {
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll(".functionKey")].map((b) => b.textContent)'),
+    Array.from({ length: 12 }, (_, i) => "F" + (i + 1)));
+  await boot(page, sectors.functionKeys());
+  await screenHas(page, "Booting from Floppy");
+  await page.sleep(500);
+  assert.equal(await page.evaluate(keysShown), false);
+  await page.mouse("mouseMoved", ...await centerOf(page, "#functionKeys"));
+  await page.waitFor(keysShown, 3000, "shown");
+  await page.evaluate('document.getElementById("screen").focus()');
+  for (let i = 1; i <= 12; i++) {
+    const [x, y] = await centerOf(page, `.functionKey[data-code=F${i}]`);
+    await page.mouse("mouseMoved", x, y);
+    await page.mouse("mousePressed", x, y, "left");
+    await page.mouse("mouseReleased", x, y, "left");
+  }
+  await screenHas(page, "LMNOPABCDEFG");
+  assert.equal(await page.evaluate("document.activeElement.id"), "screen", "the keyboard stays on the screen");
+  assert.equal(await page.evaluate('document.querySelectorAll(".functionKey.pressed").length'), 0);
+  const bar = await rect(page, "#functionKeys");
+  await page.mouse("mouseMoved", bar.x + bar.width / 2, bar.y + bar.height + 60);
+  await page.waitFor("!" + keysShown, 3000, "hidden");
+});
+
+test("the status line is in the lower right corner of the screen", async (page) => {
+  await boot(page, sectors.print("x"));
+  const line = await rect(page, "#status");
+  const area = await rect(page, ".screenViewport");
+  assert.ok(area.x + area.width - (line.x + line.width) <= 10, "at the right edge");
+  assert.ok(area.y + area.height - (line.y + line.height) <= 10, "at the bottom edge");
+  assert.ok(line.x > area.x + area.width / 2, "not on the left, where the DOS prompt is");
+});
+
 test("pause stops the pictures and resume continues", async (page) => {
   await boot(page, sectors.print("x"));
   await click(page, "pause");
@@ -107,16 +162,17 @@ test("drive A can be emptied and gets a new floppy while the PC runs", async (pa
 });
 
 test("a new hard disk has the chosen size and the guest writes reach it", async (page) => {
-  await page.evaluate('document.getElementById("blank").value = "64"');
+  await newDisk(page, 64);
   await boot(page, sectors.writeSector(0x80));
-  await page.waitFor('V86_PCPage.call("readHardDisk").then((d) => d.length === 64 * 1024 * 1024 && d[1023] === 0xaa)', 30000, "the write");
+  await written(page);
+  assert.deepEqual(await diskByte(page), [64, 0xaa]);
 });
 
 test("a file that is not a floppy gives a message", async (page) => {
   await choose(page, "floppy", new Uint8Array(1000));
-  await click(page, "start");
   await page.waitFor('document.getElementById("status").textContent.includes("Not a floppy image")', 30000, "message");
-  assert.equal(await page.evaluate('document.getElementById("pause").disabled'), true);
+  assert.equal(await page.evaluate('document.getElementById("floppyName").textContent'), "Floppy A");
+  assert.equal(await page.evaluate('V86_PCPage.floppies.listAllFiles().length'), 0);
 });
 
 const rect = (page, selector) => page.evaluate(
@@ -145,8 +201,7 @@ test("the toolbar has its style and its icons", async (page) => {
 });
 
 test("the screen keeps a 4:3 shape and fits in the window", async (page) => {
-  for (let i = 0; i < 5; i++) await click(page, "libraryNew"); // a library with disks
-  await page.waitFor('document.querySelectorAll("#libraryList li[data-id]").length === 5', 10000, "disks");
+  await newDisk(page, 64); // both panels, with something in them
   for (const [width, height] of [[1400, 900], [600, 900], [1400, 500]]) {
     await page.setViewport(width, height, false);
     await page.sleep(300);
@@ -182,26 +237,22 @@ test("restart boots the PC again", async (page) => {
   await screenHas(page, "OTHER");
 });
 
-test("power off keeps the hard disk for the next start", async (page) => {
-  await page.evaluate('document.getElementById("blank").value = "64"');
-  await boot(page, sectors.writeSector(0x80));
-  await page.waitFor('V86_PCPage.call("readHardDisk").then((d) => d[1023] === 0xaa)', 30000, "the write");
+const off = async (page) => {
   await click(page, "power");
-  await page.waitFor('document.getElementById("status").textContent.startsWith("The PC is off.")', 10000, "off");
-  assert.equal(await disabled(page, "pause"), true);
-  await boot(page, sectors.print("x"));
-  assert.equal(await page.evaluate('V86_PCPage.call("readHardDisk").then((d) => d[1023])'), 0xaa);
-});
+  await page.waitFor('document.getElementById("status").textContent === "The PC is off."', 30000, "off");
+};
 
-test("a new disk choice replaces the disk that was kept", async (page) => {
-  await page.evaluate('document.getElementById("blank").value = "64"');
+test("power off keeps what the PC wrote on the hard disk and on the floppy", async (page) => {
+  await newDisk(page, 64);
   await boot(page, sectors.writeSector(0x80));
-  await page.waitFor('V86_PCPage.call("readHardDisk").then((d) => d[1023] === 0xaa)', 30000, "the write");
-  await click(page, "power");
-  await page.waitFor('document.getElementById("status").textContent.startsWith("The PC is off.")', 10000, "off");
-  await page.evaluate('(() => { const s = document.getElementById("blank"); s.value = "256"; s.dispatchEvent(new Event("change")); })()');
-  await boot(page, sectors.print("x"));
-  assert.deepEqual(await page.evaluate('V86_PCPage.call("readHardDisk").then((d) => [d.length, d[1023]])'), [256 * 1024 * 1024, 0]);
+  await written(page);
+  await off(page);
+  assert.equal(await disabled(page, "pause"), true);
+  await boot(page, sectors.writeSector(0x00));
+  assert.equal((await diskByte(page))[1], 0xaa);
+  await page.waitFor('V86_PCPage.call("readFloppy", 0).then((d) => d[1023] === 0xaa)', 30000, "floppy write");
+  await off(page);
+  assert.equal(await page.evaluate('V86_PCPage.floppies.listAllFiles()[0].bytes[1023]'), 0xaa);
 });
 
 test("the two fullscreen buttons enlarge the screen or the whole page", async (page) => {
@@ -213,101 +264,124 @@ test("the two fullscreen buttons enlarge the screen or the whole page", async (p
     await page.waitFor("!document.fullscreenElement", 5000, "exit");
   }
 });
-const entries = (page) => page.evaluate('V86_PCPage.library.list().then((all) => all.map((e) => e.kind + ":" + e.name))');
 const waitStatus = (page, text) => page.waitFor(
   `document.getElementById("status").textContent.startsWith(${JSON.stringify(text)})`, 30000, text);
-const panelNames = (page) => page.evaluate('[...document.querySelectorAll("#libraryList .library-name")].map((e) => e.textContent)');
-const inDrive = (page) => page.evaluate('[...document.querySelectorAll("#libraryList li.inDrive .library-name")].map((e) => e.textContent)');
-const entryButton = (page, name, action) => page.evaluate(
-  `[...document.querySelectorAll("#libraryList li[data-id]")].find((li) => li.querySelector(".library-name").textContent === ${JSON.stringify(name)}).querySelector("[data-action=${action}]").click()`);
-// Opens the same library again, as a reload of the page does.
+const floppyNames = (page) => page.evaluate('V86_PCPage.floppies.listAllFiles().map((e) => e.name)');
+const name = (page, id) => page.evaluate(`document.getElementById("${id}").textContent`);
+// Opens the same libraries again, as a reload of the page does.
 async function reopen(page) {
   const library = new URL(await page.evaluate("location.href")).searchParams.get("library");
   await page.close();
   return openPage(library);
 }
 
-test("chosen files go into the library and into their drives, and stay after a reload", async (first) => {
+test("a chosen floppy goes into the library and stays in its drive after a reload; a CD does not", async (first) => {
   await choose(first, "floppy", sectors.print("KEPT"));
   await choose(first, "cdrom", new Uint8Array(4096));
-  await first.waitFor('document.querySelectorAll("#libraryList li.inDrive").length === 2', 10000, "two disks");
+  await waitStatus(first, "cdrom.img is in the CD-ROM drive.");
+  assert.deepEqual(await floppyNames(first), ["floppy.img"]);
+  await first.sleep(500);
   const page = await reopen(first);
   try {
     await page.waitFor('document.getElementById("floppyName").textContent === "floppy.img"', 10000, "name");
-    assert.deepEqual(await inDrive(page), ["floppy.img", "cdrom.img"]);
+    assert.equal(await name(page, "cdName"), "CD-ROM");
+    assert.deepEqual(await page.evaluate("V86_PCPage.hardDisks.list()"), []);
     await click(page, "start");
     await screenHas(page, "KEPT");
     assert.deepEqual(page.console, []);
   } finally { await page.close(); }
 });
 
-test("what the PC writes is saved while it runs, without turning it off", async (first) => {
-  await first.evaluate('document.getElementById("blank").value = "64"');
+test("what the PC writes on the hard disk is saved while it runs", async (first) => {
+  await newDisk(first, 64);
   await boot(first, sectors.writeSector(0x80));
-  await first.waitFor(`V86_PCPage.library.list().then((all) => {
-    const disk = all.find((e) => e.kind === "hdd");
-    return !!disk && V86_PCPage.library.read(disk.id).then((b) => new Uint8Array(b, 0, 1024)[1023] === 0xaa);
-  })`, 30000, "saved");
+  await first.waitFor(`V86_PCPage.hardDisks.list().then((all) => V86_PCPage.hardDisks.read(all[0].id))
+    .then((b) => new Uint8Array(b, 0, 1024)[1023] === 0xaa)`, 30000, "saved");
   const page = await reopen(first);
   try {
-    assert.deepEqual(await entries(page), ["floppy:floppy.img", "hdd:Disk 64 MB.img"]);
-    assert.deepEqual(await inDrive(page), ["floppy.img", "Disk 64 MB.img"]);
+    assert.equal(await page.evaluate("V86_PCPage.hardDisks.getMounts().then((m) => !!m[0] && !m[1])"), true);
   } finally { await page.close(); }
 });
 
-test("the library button shows and hides the panel", async (page) => {
-  assert.equal(await visible(page, "libraryPanel"), true);
-  await click(page, "btnLibrary");
-  assert.equal(await visible(page, "libraryPanel"), false);
-  await click(page, "btnLibrary");
-  assert.equal(await visible(page, "libraryPanel"), true);
-});
-
-test("the panel makes a new hard disk and puts it in and out of the drive", async (page) => {
-  await page.evaluate('document.getElementById("libraryNewSize").value = "256"');
-  await click(page, "libraryNew");
-  await page.waitFor('document.querySelectorAll("#libraryList li.inDrive").length === 1', 10000, "new disk");
-  assert.deepEqual(await panelNames(page), ["Disk 256 MB.img"]);
-  await entryButton(page, "Disk 256 MB.img", "mount");
-  await page.waitFor('document.querySelectorAll("#libraryList li.inDrive").length === 0', 10000, "out");
-  assert.equal(await page.evaluate('document.getElementById("diskName").textContent'), "Hard disk");
-});
-
-test("the panel copies, renames and deletes disks", async (page) => {
-  await choose(page, "floppy", sectors.print("x"));
-  await page.waitFor('document.querySelectorAll("#libraryList li[data-id]").length === 1', 10000, "added");
-  await entryButton(page, "floppy.img", "duplicate");
-  await page.waitFor('document.querySelectorAll("#libraryList li[data-id]").length === 2', 10000, "copy");
-  await page.evaluate('window.prompt = () => "work.img"; window.confirm = () => true;');
-  await entryButton(page, "floppy (2).img", "rename");
-  await page.waitFor('document.getElementById("libraryList").textContent.includes("work.img")', 10000, "renamed");
-  await entryButton(page, "work.img", "delete");
-  await page.waitFor('document.querySelectorAll("#libraryList li[data-id]").length === 1', 10000, "deleted");
-  await entryButton(page, "floppy.img", "delete"); // it is in the drive
-  await waitStatus(page, "Take the disk out of the drive before you delete it.");
-  assert.deepEqual(await panelNames(page), ["floppy.img"]);
-});
-
-test("a CD can be changed while the PC runs, a hard disk cannot", async (page) => {
+test("a CD is used once: turning the PC off takes it out", async (page) => {
   await boot(page, sectors.print("x"));
   await choose(page, "cdrom", new Uint8Array(4096));
   await waitStatus(page, "CD inserted.");
-  await choose(page, "harddisk", new Uint8Array(1024 * 1024));
-  await waitStatus(page, "The hard disk goes in when you turn the PC off and on.");
+  assert.equal(await name(page, "cdName"), "cdrom.img");
+  await off(page);
+  assert.equal(await name(page, "cdName"), "CD-ROM");
 });
 
-test("the same disk cannot run in two tabs", async (first) => {
-  await choose(first, "floppy", sectors.print("x"));
+test("a floppy goes into B: from the library and comes out again", async (page) => {
+  await boot(page, sectors.print("x"));
+  await page.evaluate(`V86_PCPage.floppies.createBlankFloppy("second.img")
+    .then((e) => V86_PCPage.floppies.mountFile(e.id, 1))`);
+  assert.equal(await page.evaluate('V86_PCPage.call("readFloppy", 1).then((b) => b.length)'), sectors.FLOPPY_BYTES);
+  await page.evaluate(`V86_PCPage.floppies.unmountFile(V86_PCPage.floppies.listAllFiles().find((e) => e.name === "second.img").id)`);
+  assert.equal(await page.evaluate('V86_PCPage.call("readFloppy", 1)'), null);
+});
+
+test("the two layouts and the two panel buttons show and hide the panels", async (page) => {
+  assert.deepEqual([await visible(page, "diskLibraryPanel"), await visible(page, "hardDiskPanel")], [true, false]);
+  await click(page, "btnLayoutEmulation");
+  assert.equal(await visible(page, "diskLibraryPanel"), false);
+  await click(page, "btnHardDisks");
+  assert.deepEqual([await visible(page, "diskLibraryPanel"), await visible(page, "hardDiskPanel")], [true, true]);
+  await click(page, "btnDiskLibrary");
+  assert.equal(await visible(page, "diskLibraryPanel"), false);
+  await click(page, "btnHardDisks");
+  assert.equal(await visible(page, "hardDiskPanel"), false);
+});
+
+test("a hard disk mounted while the PC runs waits for a restart, which the dialog offers", async (page) => {
+  await choose(page, "cdrom", new Uint8Array(4096));
+  await boot(page, sectors.print("x"));
+  await newDisk(page, 64);
+  assert.equal(await page.evaluate('document.querySelector(".hd-restart-dialog").open'), true);
+  assert.equal(await page.evaluate('V86_PCPage.call("readHardDisk", 0)'), null);
+  await page.evaluate('document.querySelector(".hd-restart-now").click()');
+  await page.waitFor('V86_PCPage.call("readHardDisk", 0).then((d) => !!d).catch(() => false)', 30000, "restarted");
+  assert.equal(await name(page, "cdName"), "cdrom.img");
+});
+
+test("the same hard disk cannot run in two tabs", async (first) => {
+  await newDisk(first, 64);
   await click(first, "start");
   await waitStatus(first, "Running.");
   const library = new URL(await first.evaluate("location.href")).searchParams.get("library");
   const second = await openPage(library);
   try {
-    await second.waitFor('document.getElementById("floppyName").textContent === "floppy.img"', 10000, "name");
     await click(second, "start");
-    await waitStatus(second, "floppy.img is in use in another tab.");
+    await waitStatus(second, "Hard disk.img is in use in another tab.");
     assert.deepEqual(second.console, []);
   } finally { await second.close(); }
+});
+
+const panelClick = (page, selector) => page.evaluate(`document.querySelector("#diskLibraryPanel ${selector}").click()`);
+
+test("the floppy library makes a blank floppy, adds files to it and lists them", async (page) => {
+  await page.evaluate('window.prompt = () => "work.img"');
+  await panelClick(page, ".disklib-new-floppy-btn");
+  await page.waitFor('V86_PCPage.floppies.listAllFiles().length === 1', 10000, "blank floppy");
+  await page.waitFor('!!document.querySelector(".disklib-list .fa-folder-open")', 10000, "row");
+  await page.evaluate('document.querySelector(".disklib-list .fa-folder-open").closest("button").click()');
+  await page.waitFor('!document.querySelector(".disklib-atr-view").hidden', 10000, "contents");
+  await page.evaluate(`(() => { const t = new DataTransfer(); t.items.add(new File(["hello"], "note.txt"));
+    const i = document.querySelector(".disklib-atr-add-files-input"); i.files = t.files; i.dispatchEvent(new Event("change")); })()`);
+  await page.waitFor('document.querySelector(".disklib-atr-list").textContent.includes("NOTE.TXT")', 10000, "the file");
+});
+
+test("the floppy library exports itself as one package", async (page) => {
+  await choose(page, "floppy", sectors.print("x"));
+  await page.waitFor('V86_PCPage.floppies.listAllFiles().length === 1', 10000, "floppy");
+  const bytes = await page.evaluate(`V86_PCPage.floppies.exportPackage({}).then((r) => {
+    const b = new Uint8Array(r.buffer || r.bytes); return [b[0], b[1], b.length > 1474560, r.fileName || r.name]; })`);
+  assert.deepEqual(bytes, [0x50, 0x4b, true, "library.v86pc"]);
+});
+
+test("the remote sync settings open from the library", async (page) => {
+  await panelClick(page, ".disklib-remote-settings-btn");
+  assert.equal(await page.evaluate('document.querySelector(".remoteSyncDialog").open'), true);
 });
 
 (async () => {

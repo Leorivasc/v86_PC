@@ -1,5 +1,7 @@
-// The page: files and buttons, keyboard and mouse to the worker, pictures from it.
-/* global V86_PCKeymap, V86_PCDiskLibrary, V86_PCLibraryUI */
+// The page: toolbar and panels, the floppy and hard-disk libraries, keyboard and mouse to
+// the worker, pictures from it.
+/* global V86_PCKeymap, V86_PCDiskLibrary, V86_PCDiskLibraryUI, V86_PCHardDiskLibrary,
+   V86_PCHardDiskUI, V86_PCRemoteSyncUI, V86_PCFloppyImage, V86_PCFunctionKeys */
 (function () {
   "use strict";
 
@@ -14,6 +16,12 @@
   let buttons = 0;
   const held = new Set();
   const FLOPPY_SIZES = [163840, 184320, 327680, 368640, 737280, 1228800, 1474560, 2949120]; // as in pc_machine.js
+  // How long after a write of the guest the floppy becomes a revision of the library.
+  const FLOPPY_SAVE_MS = 1000;
+
+  // Tests give each page its own libraries.
+  const suffix = new URLSearchParams(location.search).get("library");
+  const named = (name) => name + (suffix ? "_" + suffix : "");
 
   function call(command, args, transfer) {
     const id = nextId++;
@@ -22,7 +30,46 @@
   }
 
   const status = (text) => { $("status").textContent = text; };
-  const report = (error) => status(error.message);
+  const report = (error) => status(error.message || String(error));
+
+  // ---- floppies: the library mounts them into these two drives ----
+
+  const drives = [null, null]; // { bytes, name } in A: and B:
+  const mountedIds = [null, null]; // the library entry in each drive
+  let cd = null; // { bytes, name }: not kept, gone when the PC is turned off
+  const diskActivityListeners = [], hardDiskActivityListeners = [], stateListeners = [];
+  const floppyTimers = [0, 0];
+
+  const floppies = V86_PCDiskLibrary.createApi().create({
+    dbName: named("v86_pc_floppy_library"),
+    async mountDisk(bytes, name, slot, details) {
+      if (!FLOPPY_SIZES.includes(bytes.byteLength)) {
+        const error = new Error("Not a floppy image: " + bytes.byteLength + " bytes.");
+        status(error.message);
+        throw error;
+      }
+      if (running) await call("insertFloppy", [slot, new Uint8Array(bytes)]);
+      drives[slot] = { bytes: new Uint8Array(bytes), name };
+      mountedIds[slot] = (details && details.diskLibraryId) || null;
+      showNames();
+      return { imageIndex: slot, deviceSlot: slot };
+    },
+    async unmountDisk(slot) {
+      if (running) await call("ejectFloppy", slot);
+      drives[slot] = null;
+      mountedIds[slot] = null;
+      showNames();
+    },
+    getMountedDiskForDeviceSlot: (slot) => (mountedIds[slot] ? { libraryId: mountedIds[slot], imageIndex: slot } : null),
+    // The contents as the PC has them now.
+    async getDiskImageBytes(slot) {
+      if (running && drives[slot]) drives[slot].bytes = await call("readFloppy", slot) || drives[slot].bytes;
+      return drives[slot] ? drives[slot].bytes.slice() : null;
+    },
+  });
+
+  const keepFloppy = (slot) => floppies.onDiskMediaChanged(slot)
+    .catch((error) => status("Could not save the floppy: " + error.message));
 
   worker.onmessage = (event) => {
     const message = event.data;
@@ -33,6 +80,20 @@
       window.V86_PCPage.frames++;
       return;
     }
+    if (message.event === "floppyChanged") {
+      const slot = message.slot;
+      if (!floppyTimers[slot]) {
+        floppyTimers[slot] = setTimeout(() => { floppyTimers[slot] = 0; keepFloppy(slot); }, FLOPPY_SAVE_MS);
+      }
+      return;
+    }
+    if (message.event === "activity") {
+      for (const { kind, unit, operation } of message.activity) {
+        if (kind === "floppy") diskActivityListeners.forEach((fn) => fn({ deviceSlot: unit, operation }));
+        else hardDiskActivityListeners.forEach((fn) => fn({ unit, operation }));
+      }
+      return;
+    }
     if (message.event === "stopped") { status("The machine stopped: " + message.error); return; }
     if (message.event === "saveFailed") { status("The disks could not be saved: " + message.error); return; }
     const request = waiting.get(message.id);
@@ -40,123 +101,56 @@
     if (message.error) request.reject(new Error(message.error)); else request.resolve(message.result);
   };
 
-  // ---- the disk library ----
+  // ---- hard disks ----
 
-  // Tests give each page its own library.
-  const suffix = new URLSearchParams(location.search).get("library");
-  const database = "v86_pc_disk_library" + (suffix ? "_" + suffix : "");
-  const library = V86_PCDiskLibrary.create({ store: V86_PCDiskLibrary.indexedStore(database) });
-  const DRIVES = ["floppy", "hdd", "cdrom"];
-  const NAMES = { floppy: "floppyName", hdd: "diskName", cdrom: "cdName" };
-  const INPUTS = { floppy: "floppy", hdd: "harddisk", cdrom: "cdrom" };
-  // What the library says is in the drives, and what the running PC holds.
-  let mounts = { floppy: null, hdd: null, cdrom: null };
-  let loaded = { floppy: null, hdd: null, cdrom: null };
-  let entries = [];
-  // The names of the chosen files that are not yet in the library, for each drive.
-  const adding = {};
+  const hardDisks = V86_PCHardDiskLibrary.create({ store: V86_PCHardDiskLibrary.indexedStore(named("v86_pc_hd_library")) });
+  let loadedDisks = [null, null]; // the hard disks that the running PC holds
 
-  // One action at a time, in the order of the clicks.
+  // ---- running ----
+
+  // One action at a time, in the order of the clicks. Panels start their own actions.
   let actions = Promise.resolve();
   function act(action) {
-    actions = actions.then(action).catch(report).then(refresh).catch(report);
+    actions = actions.then(action).catch(report);
     return actions;
-  }
-
-  const inDrive = (drive) => entries.find((e) => e.id === mounts[drive]) || null;
-
-  function showName(drive, name) {
-    const label = $(NAMES[drive]);
-    label.textContent = name || label.dataset.empty;
-  }
-
-  async function refresh() {
-    mounts = await library.mounts();
-    entries = await library.list();
-    for (const drive of DRIVES) showName(drive, adding[drive] || (inDrive(drive) && inDrive(drive).name));
-    V86_PCLibraryUI.render($("libraryList"), entries, mounts);
-    const total = entries.reduce((sum, e) => sum + e.size, 0);
-    $("libraryUsage").textContent = entries.length ? entries.length + " disks, " + V86_PCLibraryUI.size(total) : "";
-  }
-
-  const kindOfFile = (file) => /\.iso$/i.test(file.name) ? "cdrom"
-    : FLOPPY_SIZES.includes(file.size) || /\.(ima|flp|vfd)$/i.test(file.name) ? "floppy" : "hdd";
-
-  async function addFile(kind, file) {
-    // A CD does not change, so the same file is not kept twice.
-    const same = kind === "cdrom" && entries.find((e) => e.kind === kind && e.name === file.name && e.size === file.size);
-    if (same) return same;
-    status("Adding " + file.name + " to the library...");
-    // Ask the browser not to delete the library when it needs space.
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    const entry = await library.add(kind, file.name, file);
-    entries.push(entry);
-    status(file.name + " is in the library.");
-    return entry;
-  }
-
-  // Puts a disk into its drive (entry), or empties the drive (null).
-  async function setDrive(drive, entry) {
-    await library.mount(drive, entry && entry.id);
-    mounts[drive] = entry && entry.id;
-    if (!running) return;
-    if (drive === "hdd") {
-      status("The hard disk goes in when you turn the PC off and on.");
-      return;
-    }
-    const disk = entry && { id: entry.id, name: entry.name };
-    loaded[drive] = null;
-    if (drive === "floppy") {
-      await call(disk ? "insertFloppy" : "ejectFloppy", disk);
-      status(disk ? "Floppy inserted." : "Drive A is empty.");
-    } else {
-      await call(disk ? "insertCdrom" : "ejectCdrom", disk);
-      status(disk ? "CD inserted." : "The CD-ROM drive is empty.");
-    }
-    loaded[drive] = disk && disk.id;
-  }
-
-  async function newDisk(megabytes) {
-    const entry = await library.createBlank("Disk " + (megabytes >= 1024 ? megabytes / 1024 + " GB" : megabytes + " MB") + ".img",
-      megabytes * 1024 * 1024);
-    entries.push(entry);
-    return entry;
   }
 
   const icon = (name) => '<i class="fa-solid fa-' + name + '" aria-hidden="true"></i>';
 
+  function showName(id, name) {
+    const label = $(id);
+    label.textContent = name || label.dataset.empty;
+  }
+  function showNames() {
+    showName("floppyName", drives[0] && drives[0].name);
+    showName("cdName", cd && cd.name);
+    enable();
+  }
+
   function enable() {
-    for (const id of ["pause", "reset", "power", "eject", "savefloppy", "savedisk", "btnMouse"]) $(id).disabled = !running;
+    for (const id of ["pause", "reset", "power", "btnMouse"]) $(id).disabled = !running;
+    $("eject").disabled = !drives[0];
+    $("savefloppy").disabled = !drives[0];
     $("start").hidden = running;
     $("pause").hidden = !running;
     $("pause").innerHTML = icon(paused ? "play" : "pause");
     $("pause").title = paused ? "Continue the emulation." : "Pause the emulation.";
     $("pause").setAttribute("aria-label", $("pause").title);
+    stateListeners.forEach((fn) => fn());
   }
 
   async function start() {
-    await refresh();
-    const blank = Number($("blank").value);
-    if (blank && !mounts.hdd) {
-      const entry = await newDisk(blank);
-      await library.mount("hdd", entry.id);
-      mounts.hdd = entry.id;
-      $("blank").value = "0";
-    }
-    const media = {};
-    for (const drive of DRIVES) {
-      const entry = inDrive(drive);
-      media[drive] = entry && { id: entry.id, name: entry.name };
-    }
     status("Starting...");
-    try {
-      await call("start", { mips: Number($("mips").value), memoryMB: Number($("memory").value), database, media });
-    } catch (error) {
-      // A file that is not a floppy does not stay in the drive.
-      if (/Not a floppy image/.test(error.message)) await library.mount("floppy", null);
-      throw error;
-    }
-    for (const drive of DRIVES) loaded[drive] = mounts[drive];
+    const mounts = await hardDisks.getMounts(), list = await hardDisks.list();
+    const disks = mounts.map((id) => {
+      const entry = list.find((e) => e.id === id);
+      return entry ? { id: entry.id, name: entry.name } : null;
+    });
+    await call("start", {
+      mips: Number($("mips").value), memoryMB: Number($("memory").value), database: named("v86_pc_hd_library"),
+      floppies: drives.map((d) => (d ? d.bytes : null)), cd: cd && cd.bytes, disks,
+    });
+    loadedDisks = disks.map((d) => d && d.id);
     running = true;
     paused = false;
     enable();
@@ -164,13 +158,22 @@
     canvas.focus();
   }
 
-  function download(data, name) {
-    if (!data) { status("There is no disk to download."); return; }
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data]));
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  async function powerOff() {
+    for (const slot of [0, 1]) {
+      clearTimeout(floppyTimers[slot]);
+      floppyTimers[slot] = 0;
+      if (drives[slot]) await keepFloppy(slot);
+    }
+    await call("powerOff");
+    running = paused = false;
+    loadedDisks = [null, null];
+    cd = null; // used once
+    $("cdrom").value = "";
+    held.clear();
+    if (document.pointerLockElement) document.exitPointerLock();
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    showNames();
+    status("The PC is off.");
   }
 
   $("start").addEventListener("click", () => act(start));
@@ -188,127 +191,90 @@
     status("Running.");
     canvas.focus();
   }));
-  $("power").addEventListener("click", () => act(async () => {
-    await call("powerOff");
-    running = paused = false;
-    loaded = { floppy: null, hdd: null, cdrom: null };
-    held.clear();
-    if (document.pointerLockElement) document.exitPointerLock();
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    enable();
-    status("The PC is off. Its disks are in the library.");
-  }));
-  $("eject").addEventListener("click", () => act(() => setDrive("floppy", null)));
+  $("power").addEventListener("click", () => act(powerOff));
 
-  for (const drive of DRIVES) {
-    const input = $(INPUTS[drive]);
-    input.addEventListener("change", () => {
-      const file = input.files[0];
-      if (!file) return;
-      adding[drive] = file.name;
-      showName(drive, file.name);
-      act(async () => {
-        try {
-          await setDrive(drive, await addFile(drive, file));
-        } finally {
-          delete adding[drive];
-          input.value = ""; // the same file can be chosen again
-        }
-      });
-    });
-  }
-  // A new empty disk replaces the one in the drive at the next start.
-  $("blank").addEventListener("change", () => {
-    if (Number($("blank").value)) act(() => library.mount("hdd", null));
-  });
-  $("savefloppy").addEventListener("click", () => call("readFloppy", 0).then((b) => download(b, "floppy.img")).catch(report));
-  $("savedisk").addEventListener("click", () => call("readHardDisk").then((b) => download(b, "harddisk.img")).catch(report));
+  // ---- the toolbar floppy and CD buttons ----
 
-  $("libraryAdd").addEventListener("click", () => $("libraryFiles").click());
-  $("libraryFiles").addEventListener("change", () => {
-    const files = Array.from($("libraryFiles").files);
+  $("floppy").addEventListener("change", () => {
+    const file = $("floppy").files[0];
+    if (!file) return;
+    showName("floppyName", file.name);
     act(async () => {
-      for (const file of files) {
-        const kind = kindOfFile(file);
-        const entry = await addFile(kind, file);
-        if (!mounts[kind]) await setDrive(kind, entry);
+      $("floppy").value = ""; // the same file can be chosen again
+      const converted = V86_PCFloppyImage.toLibraryFile(file.name, new Uint8Array(await file.arrayBuffer()));
+      if (!FLOPPY_SIZES.includes(converted.bytes.length)) {
+        status("Not a floppy image: " + converted.bytes.length + " bytes.");
+        showNames();
+        return;
       }
-      $("libraryFiles").value = "";
+      // The floppy goes through the library: a new entry, or a new revision of the entry
+      // with the same name. Then it goes into A:.
+      let info;
+      try {
+        info = await floppies.addFile(converted.name, converted.bytes, "root");
+      } catch (error) {
+        if (error.code !== "disk_library_duplicate") throw error;
+        const same = floppies.listFiles("root").find((f) => f.name.toUpperCase() === converted.name.toUpperCase());
+        info = await floppies.replaceFile(same.id, converted.name, converted.bytes);
+      }
+      await floppies.mountFile(info.id, 0);
+      status(running ? "Floppy inserted." : info.name + " is in drive A.");
     });
   });
-  $("libraryNew").addEventListener("click", () => act(async () => {
-    const entry = await newDisk(Number($("libraryNewSize").value));
-    if (!mounts.hdd) await setDrive("hdd", entry);
+  $("eject").addEventListener("click", () => act(async () => {
+    if (mountedIds[0]) await floppies.unmountFile(mountedIds[0]);
+    status("Drive A is empty.");
+  }));
+  $("savefloppy").addEventListener("click", () => act(async () => {
+    if (!drives[0]) return;
+    download(running ? await call("readFloppy", 0) : drives[0].bytes, drives[0].name);
   }));
 
-  const entryActions = {
-    mount: (entry) => setDrive(entry.kind, mounts[entry.kind] === entry.id ? null : entry),
-    async download(entry) {
-      await call("save");
-      download(await library.blob(entry.id), entry.name);
-    },
-    async duplicate(entry) {
-      await call("save");
-      await library.duplicate(entry.id);
-    },
-    async rename(entry) {
-      const name = window.prompt("New name", entry.name);
-      if (name !== null) await library.rename(entry.id, name);
-    },
-    async delete(entry) {
-      if (!Object.values(mounts).includes(entry.id)) {
-        if (Object.values(loaded).includes(entry.id)) throw new Error("The PC still uses this disk. Turn the PC off first.");
-        if (!window.confirm("Delete " + entry.name + "?")) return;
-      }
-      await library.remove(entry.id);
-    },
-  };
-  $("libraryList").addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-action]");
-    if (!button) return;
-    const id = button.closest("li").dataset.id;
+  $("cdrom").addEventListener("change", () => {
+    const file = $("cdrom").files[0];
+    if (!file) return;
+    showName("cdName", file.name);
     act(async () => {
-      const entry = entries.find((e) => e.id === id);
-      if (entry) await entryActions[button.dataset.action](entry);
+      status("Reading " + file.name + "...");
+      cd = { bytes: new Uint8Array(await file.arrayBuffer()), name: file.name };
+      if (running) await call("insertCdrom", cd.bytes);
+      $("cdrom").value = "";
+      showNames();
+      status(running ? "CD inserted." : file.name + " is in the CD-ROM drive.");
     });
   });
 
-  // A running PC is lost when the page closes: the browser asks first.
-  window.addEventListener("beforeunload", (event) => {
-    if (running) event.preventDefault();
-  });
-
-  const PANEL_KEY = "v86_pc_library_panel";
-  function showLibrary(visible) {
-    $("libraryPanel").hidden = !visible;
-    const button = $("btnLibrary");
-    button.classList.toggle("active", visible);
-    button.setAttribute("aria-pressed", String(visible));
-    button.title = visible ? "Hide the disk library." : "Show the disk library.";
-    button.setAttribute("aria-label", button.title);
+  function download(bytes, name) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes]));
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   }
-  showLibrary(localStorage.getItem(PANEL_KEY) !== "hidden");
-  $("btnLibrary").addEventListener("click", () => {
-    const visible = $("libraryPanel").hidden;
-    showLibrary(visible);
-    localStorage.setItem(PANEL_KEY, visible ? "shown" : "hidden");
-  });
 
-  act(async () => {});
+  // ---- keyboard and mouse ----
 
-  function key(event, down) {
-    const codes = V86_PCKeymap.scancodes(event.code, down);
+  // `event` is the event of the real keyboard; the function keys on the screen have none.
+  function key(code, down, event) {
+    const codes = V86_PCKeymap.scancodes(code, down);
     if (!running || !codes.length) return;
-    event.preventDefault();
-    if (down) held.add(event.code); else if (!held.delete(event.code)) return;
+    if (event) event.preventDefault();
+    if (down) held.add(code); else if (!held.delete(code)) return;
     call("key", codes).catch(report);
   }
-  canvas.addEventListener("keydown", (event) => key(event, true));
-  canvas.addEventListener("keyup", (event) => key(event, false));
+  canvas.addEventListener("keydown", (event) => key(event.code, true, event));
+  canvas.addEventListener("keyup", (event) => key(event.code, false, event));
   // A key that is down when the screen loses the keyboard would stay down in the PC.
   canvas.addEventListener("blur", () => {
     for (const code of held) call("key", V86_PCKeymap.scancodes(code, false)).catch(report);
     held.clear();
+  });
+
+  V86_PCFunctionKeys.init({
+    zone: $("functionKeys"),
+    keyDown: (code) => key(code, true),
+    keyUp: (code) => key(code, false),
+    focusScreen: () => canvas.focus(),
   });
 
   const captured = () => document.pointerLockElement === canvas;
@@ -331,11 +297,24 @@
   });
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
-  // ---- layout ----
+  // A running PC is lost when the page closes: the browser asks first.
+  window.addEventListener("beforeunload", (event) => {
+    if (running) event.preventDefault();
+  });
+  window.addEventListener("pagehide", () => {
+    [0, 1].forEach((slot) => { if (drives[slot]) keepFloppy(slot); }); // best effort
+  });
+
+  // ---- layout: Emulation (the screen alone) and Work (the library beside it) ----
 
   const viewport = document.querySelector(".screenViewport");
   const layout = document.querySelector(".layout");
+  const splitter = $("layoutSplitter");
+  const libraryPanel = $("diskLibraryPanel"), hardDiskPanel = $("hardDiskPanel");
   const SHAPE = 4 / 3; // a PC screen has this shape in every mode
+
+  const readPref = (name) => { try { return localStorage.getItem("v86_pc_" + name); } catch (e) { return null; } };
+  const writePref = (name, value) => { try { localStorage.setItem("v86_pc_" + name, String(value)); } catch (e) { /* no storage */ } };
 
   function fitScreen() {
     const rect = viewport.getBoundingClientRect();
@@ -346,9 +325,60 @@
     canvas.style.width = width + "px";
     canvas.style.height = Math.round(width / SHAPE) + "px";
   }
-  // The size of the layout changes with the window, the toolbar rows and fullscreen.
   new ResizeObserver(fitScreen).observe(layout);
   new ResizeObserver(fitScreen).observe(viewport);
+
+  function setPanel(panel, button, what, visible) {
+    panel.hidden = !visible;
+    button.classList.toggle("active", visible);
+    button.setAttribute("aria-pressed", String(visible));
+    button.title = (visible ? "Hide " : "Show ") + what + ".";
+    button.setAttribute("aria-label", button.title);
+  }
+
+  let ratio = Number(readPref("layout_column_ratio"));
+  if (!(ratio >= 0.2 && ratio <= 0.6)) ratio = 0.34;
+  function setRatio(value) {
+    const width = Math.max(1, layout.clientWidth - 28);
+    const min = Math.min(0.6, 240 / width), max = Math.max(min, Math.min(0.6, (width - 330) / width));
+    ratio = Math.min(max, Math.max(min, value));
+    layout.style.setProperty("--tools-column-width", (ratio * 100).toFixed(3) + "%");
+    splitter.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+  }
+  layout.style.setProperty("--tools-column-width", (ratio * 100).toFixed(3) + "%");
+  splitter.addEventListener("pointerdown", () => {
+    document.body.classList.add("layout-column-resizing");
+    const move = (event) => setRatio((event.clientX - layout.getBoundingClientRect().left - 14) / Math.max(1, layout.clientWidth - 28));
+    const end = () => {
+      document.body.classList.remove("layout-column-resizing");
+      writePref("layout_column_ratio", ratio);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+  });
+  splitter.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    setRatio(ratio + (event.key === "ArrowLeft" ? -0.02 : 0.02));
+    writePref("layout_column_ratio", ratio);
+  });
+
+  const SCHEMES = ["emulation", "work"];
+  function applyScheme(scheme, keep) {
+    if (keep) writePref("layout_scheme", scheme);
+    layout.dataset.layoutScheme = scheme;
+    for (const id of ["btnLayoutEmulation", "btnLayoutWork"]) {
+      const active = $(id).dataset.layoutScheme === scheme;
+      $(id).classList.toggle("active", active);
+      $(id).setAttribute("aria-pressed", String(active));
+    }
+    setPanel(libraryPanel, $("btnDiskLibrary"), "the floppy library", scheme === "work");
+  }
+  for (const id of ["btnLayoutEmulation", "btnLayoutWork"]) {
+    $(id).addEventListener("click", () => applyScheme($(id).dataset.layoutScheme, true));
+  }
 
   $("btnControlsCollapse").addEventListener("click", () => {
     const open = $("secondaryControls").hidden;
@@ -376,5 +406,53 @@
     $("btnMouse").setAttribute("aria-pressed", String(captured()));
   });
 
-  window.V86_PCPage = { frames: 0, call, library };
+  // ---- panels ----
+
+  V86_PCDiskLibraryUI.init({
+    app: { getDiskLibrary: () => floppies, onDiskActivity: (fn) => diskActivityListeners.push(fn) },
+    panel: libraryPanel,
+    button: $("btnDiskLibrary"),
+  });
+  // The panel's own handler toggles it; this one follows the result.
+  $("btnDiskLibrary").addEventListener("click", () => {
+    const visible = !libraryPanel.hidden;
+    if (visible && layout.dataset.layoutScheme !== "work") applyScheme("work", true);
+    else setPanel(libraryPanel, $("btnDiskLibrary"), "the floppy library", visible);
+  });
+  const remote = V86_PCRemoteSyncUI.init({
+    app: { getDiskLibrary: () => floppies }, panel: libraryPanel, buttons: [$("btnDiskLibrary")],
+  });
+  const hardDiskUI = V86_PCHardDiskUI.init({
+    app: {
+      isRunning: () => running,
+      loaded: () => loadedDisks,
+      save: () => call("save"),
+      restart: () => act(async () => { await powerOffKeepingCd(); await start(); }),
+      onChange: (fn) => stateListeners.push(fn),
+      onActivity: (fn) => hardDiskActivityListeners.push(fn),
+    },
+    library: hardDisks, panel: hardDiskPanel, remote: remote || null,
+  });
+  // A restart for new hard disks does not lose the CD: the PC still uses it.
+  async function powerOffKeepingCd() {
+    const kept = cd;
+    await powerOff();
+    cd = kept;
+    showNames();
+  }
+  // The hard-disk panel is in the column of the tools: it needs the Work layout.
+  function showHardDisks(visible) {
+    if (visible && layout.dataset.layoutScheme !== "work") applyScheme("work", true);
+    setPanel(hardDiskPanel, $("btnHardDisks"), "the hard disks", visible);
+    if (visible) hardDiskUI.refresh();
+  }
+  $("btnHardDisks").addEventListener("click", () => showHardDisks(hardDiskPanel.hidden));
+
+  applyScheme(SCHEMES.includes(readPref("layout_scheme")) ? readPref("layout_scheme") : "work", false);
+  showHardDisks(false);
+  enable();
+  // The floppies of the last session go back into their drives.
+  act(() => floppies.init().then(() => floppies.restoreMounts()));
+
+  window.V86_PCPage = { frames: 0, call, floppies, hardDisks };
 })();

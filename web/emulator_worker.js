@@ -1,16 +1,18 @@
 // Runs the machine off the page's thread. The page sends {id, command, args}; the
-// worker answers {id, result} or {id, error}, and sends {event: "frame"} with pictures.
-// The worker reads the disks from the library and saves what the PC writes on them.
-/* global importScripts, V86_PCCoreFactory, V86_PCMachine, V86_PCDiskLibrary */
+// worker answers {id, result} or {id, error}, and sends these events: "frame" (a
+// picture), "floppyChanged" (the guest wrote a floppy), "activity" (disk LEDs).
+// The floppies and the CD come from the page. The worker reads the hard disks from their
+// library and saves what the PC writes on them.
+/* global importScripts, V86_PCCoreFactory, V86_PCMachine, V86_PCHardDiskLibrary */
 "use strict";
 
 importScripts("../build/out/v86_pc_core.js", "js/core/text_screen.js", "js/core/pc_machine.js",
-  "js/core/disk_library.js");
+  "js/core/hd_library.js");
 
-// How often the writes of the PC go to the library.
+// How often the writes of the PC go to the libraries.
 const SAVE_EVERY_MS = 2000;
-// The drive of the library, and the machine's name for its disk.
-const WRITABLE = [["floppy", "floppyA"], ["hdd", "hardDisk"]];
+const HARD_DISKS = ["hardDisk", "hardDisk2"];
+const FLOPPIES = ["floppyA", "floppyB"];
 
 let machine = null;
 let library = null;
@@ -18,11 +20,11 @@ let owed = 0;
 let last = 0;
 let paused = false;
 let timer = 0;
-// The entries that the machine holds, the chunks of them that are not yet saved, and the
-// locks that stop another tab from using the same disk.
-const held = {};
-const unsaved = {};
-const locks = {};
+// Per unit (0: C:, 1: D:): the disk that the PC holds, the chunks of it that are not yet
+// saved, and the lock that stops another tab from using the same disk.
+const held = [null, null];
+const unsaved = [null, null];
+const locks = [null, null];
 
 async function fetchBytes(url) {
   const response = await fetch(url);
@@ -31,43 +33,45 @@ async function fetchBytes(url) {
 }
 
 // Takes the disk for this tab until release().
-function take(drive, disk) {
+function take(unit, disk) {
   if (!self.navigator.locks) return Promise.resolve();
   return new Promise((resolve, reject) => {
     self.navigator.locks.request("v86_pc_disk_" + disk.id, { ifAvailable: true }, (lock) => {
       if (!lock) { reject(new Error(disk.name + " is in use in another tab.")); return undefined; }
-      return new Promise((release) => { locks[drive] = release; resolve(); });
+      return new Promise((release) => { locks[unit] = release; resolve(); });
     }).catch(reject);
   });
 }
 
-function release(drive) {
-  if (locks[drive]) locks[drive]();
-  delete locks[drive];
-  delete held[drive];
-  delete unsaved[drive];
+function release(unit) {
+  if (locks[unit]) locks[unit]();
+  locks[unit] = held[unit] = unsaved[unit] = null;
 }
 
-async function load(drive, disk) {
-  if (drive !== "cdrom") await take(drive, disk); // a CD is only read
-  held[drive] = disk;
-  return library.read(disk.id);
-}
-
+// Saves what the PC wrote on the hard disks.
 async function save() {
   if (!machine) return;
-  for (const [drive, name] of WRITABLE) {
-    const changes = held[drive] && machine.takeChanges(name);
-    const waiting = unsaved[drive] || (unsaved[drive] = { bytes: null, chunks: new Set() });
+  for (const unit of [0, 1]) {
+    if (!held[unit]) continue;
+    const changes = machine.takeChanges(HARD_DISKS[unit]);
+    const waiting = unsaved[unit] || (unsaved[unit] = { bytes: null, chunks: new Set() });
     if (changes) {
       waiting.bytes = changes.bytes;
       for (const chunk of changes.chunks) waiting.chunks.add(chunk);
     }
-    if (!held[drive] || !waiting.chunks.size) continue;
+    if (!waiting.chunks.size) continue;
     // What fails stays in "unsaved" for the next time.
-    await library.writeChunks(held[drive].id, waiting.bytes, Array.from(waiting.chunks));
+    await library.writeChunks(held[unit].id, waiting.bytes, Array.from(waiting.chunks));
     waiting.chunks.clear();
   }
+}
+
+// Tells the page which floppies the guest wrote: the page keeps them in its library.
+function reportFloppies() {
+  if (!machine) return;
+  FLOPPIES.forEach((name, slot) => {
+    if (machine.takeChanges(name)) self.postMessage({ event: "floppyChanged", slot });
+  });
 }
 
 function postPicture(current) {
@@ -89,7 +93,11 @@ async function loop(current) {
       owed--;
       stepped = true;
     }
-    if (stepped && current === machine) postPicture(current);
+    if (stepped && current === machine) {
+      postPicture(current);
+      const activity = current.takeActivity();
+      if (activity.length) self.postMessage({ event: "activity", activity });
+    }
   } catch (error) {
     self.postMessage({ event: "stopped", error: String(error.message || error) });
     return;
@@ -108,16 +116,18 @@ async function stop() {
   clearTimeout(timer);
   const old = machine;
   machine = null;
-  for (const drive of V86_PCDiskLibrary.KINDS) release(drive);
+  release(0);
+  release(1);
   if (old) await old.destroy();
 }
 
 const commands = {
-  // media: { floppy, hdd, cdrom }, each an entry of the library or null.
-  async start({ mips, memoryMB, database, media }) {
+  // floppies: [A:, B:] as bytes or null; cd: bytes or null; disks: [C:, D:] as
+  // { id, name } of the hard-disk library, or null.
+  async start({ mips, memoryMB, database, floppies, cd, disks }) {
     await save();
     await stop();
-    library = V86_PCDiskLibrary.create({ store: V86_PCDiskLibrary.indexedStore(database) });
+    library = V86_PCHardDiskLibrary.create({ store: V86_PCHardDiskLibrary.indexedStore(database) });
     const [wasm, bios, vgaBios] = await Promise.all([
       fetchBytes("../build/out/v86_pc_core.wasm"),
       fetchBytes("../build/out/seabios.bin"),
@@ -125,11 +135,18 @@ const commands = {
     ]);
     // The PC clock shows local time, as DOS expects.
     const time = Date.now() - new Date().getTimezoneOffset() * 60000;
-    const options = { coreFactory: V86_PCCoreFactory, wasm, bios, vgaBios, time, mips, memoryMB, adoptBuffers: true };
+    const options = { coreFactory: V86_PCCoreFactory, wasm, bios, vgaBios, time, mips, memoryMB, adoptBuffers: true,
+      hostNow: () => performance.now() };
+    if (floppies[0]) options.floppyA = floppies[0];
+    if (floppies[1]) options.floppyB = floppies[1];
+    if (cd) options.cdrom = cd;
     try {
-      if (media.floppy) options.floppyA = await load("floppy", media.floppy);
-      if (media.hdd) options.hardDisk = await load("hdd", media.hdd);
-      if (media.cdrom) options.cdrom = await load("cdrom", media.cdrom);
+      for (const unit of [0, 1]) {
+        if (!disks[unit]) continue;
+        await take(unit, disks[unit]);
+        held[unit] = disks[unit];
+        options[HARD_DISKS[unit]] = await library.read(disks[unit].id);
+      }
       machine = await V86_PCMachine.create(options);
     } catch (error) {
       await stop();
@@ -152,30 +169,17 @@ const commands = {
   },
   key(codes) { machine.sendScancodes(codes); },
   mouse([dx, dy, buttons]) { machine.mouse(dx, dy, buttons); },
-  async insertFloppy(disk) {
-    await commands.ejectFloppy();
-    try {
-      machine.insertFloppy(0, new Uint8Array(await load("floppy", disk)));
-    } catch (error) {
-      release("floppy");
-      throw error;
-    }
+  insertFloppy([slot, bytes]) {
+    machine.ejectFloppy(slot);
+    machine.insertFloppy(slot, bytes);
   },
-  async ejectFloppy() {
-    await save();
-    machine.ejectFloppy(0);
-    release("floppy");
-  },
-  async insertCdrom(disk) {
+  ejectFloppy(slot) { machine.ejectFloppy(slot); },
+  insertCdrom(bytes) {
     machine.ejectCdrom();
-    machine.insertCdrom(new Uint8Array(await load("cdrom", disk)));
+    machine.insertCdrom(bytes);
   },
-  ejectCdrom() {
-    machine.ejectCdrom();
-    release("cdrom");
-  },
-  readFloppy(drive) { return machine.readFloppy(drive); },
-  readHardDisk() { return machine.readHardDisk(); },
+  readFloppy(slot) { return machine.readFloppy(slot); },
+  readHardDisk(unit) { return machine.readHardDisk(unit); },
   screenText() { return machine.screenText(); },
 };
 
@@ -194,7 +198,7 @@ self.onmessage = (event) => {
 };
 
 setInterval(() => {
-  queue = queue.then(save).catch((error) => {
+  queue = queue.then(reportFloppies).then(save).catch((error) => {
     self.postMessage({ event: "saveFailed", error: String(error.message || error) });
   });
 }, SAVE_EVERY_MS);

@@ -4,7 +4,8 @@
 //
 // Time: the clock of the machine follows the instructions that it runs
 // (`mips` million instructions are one second). So the same start and the same input
-// give the same state, and `mips` sets the speed of the CPU.
+// give the same state, and `mips` sets the speed of the CPU. The page also gives
+// `hostNow`: then a slow host runs fewer instructions, and runs can differ.
 //
 // After loadState the JIT of the core can end a time slice at another instruction than
 // before, so the run can differ a little. Two ways to get an exact repeat: load the
@@ -19,6 +20,9 @@
   const DEFAULT_MEMORY_MB = 32;
   const DEFAULT_TIME = Date.UTC(1994, 0, 1);
   const FRAMES_PER_SECOND = 60;
+  // With a host clock: the real time that the CPU gets in one frame. The rest of the
+  // frame is for the picture and for the input.
+  const HOST_MS_PER_FRAME = 12;
   const FLOPPY_SIZES = [163840, 184320, 327680, 368640, 737280, 1228800, 1474560, 2949120];
 
   const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -43,12 +47,17 @@
   // The size of the parts in which the machine reports what the guest wrote.
   const CHANGE_BYTES = 256 * 1024;
 
-  // Notes which parts of a disk buffer of v86 are written.
+  // Notes which parts of a disk buffer of v86 are written, and that it is in use.
   function watch(disk) {
     if (!disk || disk.changed) return;
     const changed = disk.changed = new Set();
-    const set = disk.set;
+    const set = disk.set, get = disk.get;
+    disk.get = function (start, length, done) {
+      disk.activity = disk.activity || "read";
+      return get.call(this, start, length, done);
+    };
     disk.set = function (start, slice, done) {
+      disk.activity = "write";
       for (let i = Math.floor(start / CHANGE_BYTES); i * CHANGE_BYTES < start + slice.byteLength; i++) changed.add(i);
       return set.call(this, start, slice, done);
     };
@@ -155,6 +164,8 @@
     if (settings.floppyA) config.fda = { buffer: diskBuffer(settings.floppyA) };
     if (settings.floppyB) config.fdb = { buffer: diskBuffer(settings.floppyB) };
     if (settings.hardDisk) config.hda = { buffer: diskBuffer(settings.hardDisk) };
+    // The second hard disk (D:) needs a first one.
+    if (settings.hardDisk && settings.hardDisk2) config.hdb = { buffer: diskBuffer(settings.hardDisk2) };
     if (settings.cdrom) config.cdrom = { buffer: diskBuffer(settings.cdrom) };
 
     const emulator = new V86(config);
@@ -165,21 +176,23 @@
       await nextTurn();
       if (turn > 10000) throw new Error("The core did not start.");
     }
-    return new Machine(emulator, host, config.hda ? config.hda.buffer : null);
+    const machine = new Machine(emulator, host, [config.hda, config.hdb].map((disk) => disk ? disk.buffer : null));
+    machine.hostNow = settings.hostNow || null;
+    return machine;
   }
 
   class Machine {
-    constructor(emulator, host, hardDisk) {
+    constructor(emulator, host, hardDisks) {
       this.emulator = emulator;
       this.host = host;
       this.cpu = emulator.v86.cpu;
-      this.hardDisk = hardDisk;
+      this.hardDisks = hardDisks;
       this.frameCount = 0;
       this.busy = false;
       this.buttons = 0;
       host.clock.cpu = this.cpu;
       host.clock.last = host.clock.counter();
-      if (hardDisk) watch(this.cpu.devices.ide.primary.master.buffer);
+      for (const unit of [0, 1]) watch(this.hardDiskDevice(unit));
       for (const drive of this.cpu.devices.fdc.drives) watch(drive.buffer);
 
       // Keep the pixels that the VGA draws in graphics modes.
@@ -235,7 +248,16 @@
         const { clock, runTimers } = this.host;
         const end = (this.frameCount + 1) * 1000 / FRAMES_PER_SECOND;
         runTimers();
+        const { hostNow } = this;
+        const deadline = hostNow ? hostNow() + HOST_MS_PER_FRAME : 0;
         while (clock.now() < end) {
+          // A host that is too slow for `mips` runs fewer instructions: the time of the
+          // PC does not fall behind.
+          if (hostNow && hostNow() >= deadline) {
+            clock.idleMs += end - clock.now();
+            runTimers();
+            break;
+          }
           const wait = this.cpu.main_loop();
           // A halted CPU runs no instructions: move the clock to the next event.
           if (this.cpu.in_hlt[0]) clock.idleMs += Math.max(0.05, Math.min(wait, end - clock.now()));
@@ -313,9 +335,29 @@
       return buffer ? new Uint8Array(buffer.buffer).slice() : null;
     }
 
-    // The hard disk as it is now, or null without one.
-    readHardDisk() {
-      return this.hardDisk ? new Uint8Array(this.hardDisk).slice() : null;
+    // The buffer of v86 for a hard disk (0: C:, 1: D:), or null.
+    hardDiskDevice(unit) {
+      if (!this.hardDisks[unit]) return null;
+      const channel = this.cpu.devices.ide.primary;
+      return (unit ? channel.slave : channel.master).buffer;
+    }
+
+    // A hard disk (0: C:, 1: D:) as it is now, or null without one.
+    readHardDisk(unit = 0) {
+      return this.hardDisks[unit] ? new Uint8Array(this.hardDisks[unit]).slice() : null;
+    }
+
+    // What the disks did since the last call: [{ kind, unit, operation }].
+    takeActivity() {
+      const devices = [["floppy", 0, this.drive(0).buffer], ["floppy", 1, this.drive(1).buffer],
+        ["hdd", 0, this.hardDiskDevice(0)], ["hdd", 1, this.hardDiskDevice(1)]];
+      const activity = [];
+      for (const [kind, unit, disk] of devices) {
+        if (!disk || !disk.activity) continue;
+        activity.push({ kind, unit, operation: disk.activity });
+        disk.activity = null;
+      }
+      return activity;
     }
 
     // The state of the machine. Load it into a machine with the same memory and disks.
@@ -355,11 +397,12 @@
 
     peek8(address) { return this.cpu.mem8[address]; }
 
-    // The parts of "floppyA" or "hardDisk" that the guest wrote since the last call:
+    // The parts of "floppyA", "floppyB", "hardDisk" or "hardDisk2" that the guest wrote
+    // since the last call:
     // { bytes: the whole disk (a view, not a copy), chunks: [index] }, or null.
     takeChanges(name) {
-      const disk = name === "hardDisk"
-        ? this.hardDisk && this.cpu.devices.ide.primary.master.buffer
+      const disk = name.startsWith("hardDisk")
+        ? this.hardDiskDevice(name === "hardDisk" ? 0 : 1)
         : this.drive(name === "floppyA" ? 0 : 1).buffer;
       if (!disk || !disk.changed || !disk.changed.size) return null;
       const chunks = Array.from(disk.changed).sort((a, b) => a - b);

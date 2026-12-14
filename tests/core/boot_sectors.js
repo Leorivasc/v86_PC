@@ -40,6 +40,15 @@ const echo = () => floppy([
   0xeb, 0xf6,
 ]);
 
+// Shows one letter for each function key: the low 4 bits of its BIOS scan code, from "A".
+// F1 to F12 show "LMNOPABCDEFG".
+const functionKeys = () => floppy([
+  0xb4, 0x10, 0xcd, 0x16,               // ah = 10h; int 16h (wait for a key, F11 and F12 too)
+  0x88, 0xe0, 0x24, 0x0f, 0x04, 0x41,   // al = (scan code & 0Fh) + "A"
+  0xb4, 0x0e, 0xcd, 0x10,               // ah = 0Eh; int 10h (show it)
+  0xeb, 0xf0,
+]);
+
 // Enters 32-bit protected mode and writes two values above 1 MB.
 function protectedMode() {
   const code = (gdtr, entry) => [
@@ -113,4 +122,4 @@ const writeSector = (drive) => floppy([
   ...HALT,
 ]);
 
-module.exports = { FLOPPY_BYTES, floppy, print, echo, protectedMode, halfWhite, clockDate, timeStamp, mouseBytes, writeSector };
+module.exports = { FLOPPY_BYTES, floppy, print, echo, functionKeys, protectedMode, halfWhite, clockDate, timeStamp, mouseBytes, writeSector };
