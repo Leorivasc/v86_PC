@@ -19,8 +19,9 @@
               <strong>v86_PC - PC Emulator</strong><br />
               <span class="tt-credits">Project supervision: Leonel Rivas. Programming: Claude (Anthropic), through Claude Code.</span><br />
               Emulation core: v86. BIOS: SeaBIOS and VGABIOS.<br />
-              <em>Icons by Font Awesome Free</em><br />
-              There is no sound yet. Floppies and hard disks are kept in this browser, and what
+              <em>CRT shader by Timothy Lottes. Icons by Font Awesome Free</em><br />
+              The sound is the PC speaker and the digital sound of a Sound Blaster 16
+              (port 220, IRQ 5, DMA 1 and 5); there is no FM (AdLib) music. Floppies and hard disks are kept in this browser, and what
               the PC writes is saved while it runs; a CD is not kept. Download what you cannot
               lose: the browser can delete its data.
 
@@ -44,6 +45,8 @@
                   <span class="tt-icon"><i class="fa-solid fa-power-off"></i> turn off</span>
                   <span class="tt-icon"><i class="fa-solid fa-eject"></i> eject floppy A</span>
                   <span class="tt-icon"><i class="fa-solid fa-download"></i> save a disk</span>
+                  <span class="tt-icon"><i class="fa-solid fa-volume-high"></i> sound</span>
+                  <span class="tt-icon"><i class="fa-solid fa-tv"></i> CRT filter</span>
                   <span class="tt-icon"><i class="fa-solid fa-expand"></i> display fullscreen</span>
                   <span class="tt-icon"><i class="fa-solid fa-window-maximize"></i> workspace fullscreen</span>
                   <span class="tt-icon"><i class="fa-solid fa-computer-mouse"></i> capture the mouse</span>
@@ -77,6 +80,12 @@
               <span><i class="fa-solid fa-compact-disc" aria-hidden="true"></i> <b id="cdName" class="fileName" data-empty="CD-ROM">CD-ROM</b></span>
             </label>
             <div class="iconControls iconControlsPrimary">
+              <button id="btnAudio" class="primaryIconBtn toggle-btn active" title="Sound on: click to mute." aria-label="Sound" aria-pressed="true">
+                <span class="fa-layers fa-fw audio-stack" aria-hidden="true"><i class="fa-solid fa-volume-high audio-on"></i><i class="fa-solid fa-volume-xmark audio-off"></i></span>
+              </button>
+              <button id="btnCrt" class="primaryIconBtn toggle-btn" title="CRT filter." aria-label="CRT filter" aria-pressed="false">
+                <span class="fa-layers fa-fw crt-stack" aria-hidden="true"><i class="fa-solid fa-tv"></i><i class="fa-solid fa-slash crt-off-mark"></i></span>
+              </button>
               <button id="btnFullscreen" class="primaryIconBtn" title="Show the screen in fullscreen." aria-label="Show the screen in fullscreen."><i class="fa-solid fa-expand"></i></button>
               <button id="btnAppFullscreen" class="primaryIconBtn" title="Show the whole page in fullscreen." aria-label="Show the whole page in fullscreen."><i class="fa-solid fa-window-maximize"></i></button>
               <button id="btnMouse" class="primaryIconBtn toggle-btn" disabled title="Capture the mouse for the PC (Esc releases it)." aria-label="Capture the mouse." aria-pressed="false"><i class="fa-solid fa-computer-mouse"></i></button>
@@ -120,6 +129,7 @@
       <section class="screenPanel">
         <div class="screenViewport">
           <canvas id="screen" width="720" height="400" tabindex="0"></canvas>
+          <canvas id="crt" class="crtEnabled" aria-hidden="true" hidden></canvas>
           <div class="screenOverlay">
             <div id="status" class="statusLine" role="status">Choose a floppy, a hard disk or a CD-ROM, then press Start.</div>
             <div id="functionKeys" class="functionKeys" role="group" aria-label="Function keys">
@@ -412,6 +422,8 @@
     <script src="js/app/hd_remote.js"></script>
     <script src="js/app/harddisk_ui.js"></script>
     <script src="js/app/function_keys_ui.js"></script>
+    <script src="js/render/crt.js"></script>
+    <script src="js/app/sound.js"></script>
     <script src="js/app/ui.js"></script>
   </body>
 </html>

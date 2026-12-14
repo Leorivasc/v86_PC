@@ -1,7 +1,7 @@
 // The page: toolbar and panels, the floppy and hard-disk libraries, keyboard and mouse to
 // the worker, pictures from it.
 /* global V86_PCKeymap, V86_PCDiskLibrary, V86_PCDiskLibraryUI, V86_PCHardDiskLibrary,
-   V86_PCHardDiskUI, V86_PCRemoteSyncUI, V86_PCFloppyImage, V86_PCFunctionKeys */
+   V86_PCHardDiskUI, V86_PCRemoteSyncUI, V86_PCFloppyImage, V86_PCFunctionKeys, V86_PCCrt, V86_PCSound */
 (function () {
   "use strict";
 
@@ -71,12 +71,17 @@
   const keepFloppy = (slot) => floppies.onDiskMediaChanged(slot)
     .catch((error) => status("Could not save the floppy: " + error.message));
 
+  const sound = V86_PCSound.create(48000);
+
   worker.onmessage = (event) => {
     const message = event.data;
+    if (message.event === "sound") { sound.play(message.left, message.right); return; }
     if (message.event === "frame") {
       const { width, height, rgba } = message;
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-      context.putImageData(new ImageData(rgba, width, height), 0, 0);
+      picture = new ImageData(rgba, width, height);
+      context.putImageData(picture, 0, 0);
+      paintCrt();
       window.V86_PCPage.frames++;
       return;
     }
@@ -172,11 +177,13 @@
     held.clear();
     if (document.pointerLockElement) document.exitPointerLock();
     context.clearRect(0, 0, canvas.width, canvas.height);
+    picture = context.getImageData(0, 0, canvas.width, canvas.height);
+    paintCrt();
     showNames();
     status("The PC is off.");
   }
 
-  $("start").addEventListener("click", () => act(start));
+  $("start").addEventListener("click", () => { sound.resume(); act(start); });
   $("pause").addEventListener("click", () => {
     paused = !paused;
     enable();
@@ -192,6 +199,25 @@
     canvas.focus();
   }));
   $("power").addEventListener("click", () => act(powerOff));
+
+  // ---- sound ----
+
+  let soundWanted = readSoundPref();
+  function readSoundPref() {
+    try { return localStorage.getItem("v86_pc_audio_enabled") !== "false"; } catch (e) { return true; }
+  }
+  function showSound() {
+    sound.setEnabled(soundWanted);
+    const button = $("btnAudio");
+    button.classList.toggle("active", soundWanted);
+    button.setAttribute("aria-pressed", String(soundWanted));
+    button.title = soundWanted ? "Sound on: click to mute." : "Sound off: click to turn it on.";
+  }
+  $("btnAudio").addEventListener("click", () => {
+    soundWanted = !soundWanted;
+    writePref("audio_enabled", soundWanted);
+    showSound();
+  });
 
   // ---- the toolbar floppy and CD buttons ----
 
@@ -316,6 +342,48 @@
   const readPref = (name) => { try { return localStorage.getItem("v86_pc_" + name); } catch (e) { return null; } };
   const writePref = (name, value) => { try { localStorage.setItem("v86_pc_" + name, String(value)); } catch (e) { /* no storage */ } };
 
+  // ---- the CRT filter ----
+
+  const crtCanvas = $("crt");
+  let crt = null; // null while the shaders load, and in a browser without WebGL2
+  let crtWanted = readPref("crt_enabled") !== "false";
+  let picture = null; // the last picture of the PC
+
+  const paintCrt = () => { if (crt && crtWanted && picture) crt.paint(picture); };
+
+  // The CRT canvas lies over the screen and has the pixels of the display.
+  function fitCrt() {
+    if (crtCanvas.hidden) return;
+    crtCanvas.style.left = canvas.offsetLeft + "px";
+    crtCanvas.style.top = canvas.offsetTop + "px";
+    crtCanvas.style.width = canvas.offsetWidth + "px";
+    crtCanvas.style.height = canvas.offsetHeight + "px";
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.round(canvas.offsetWidth * dpr), height = Math.round(canvas.offsetHeight * dpr);
+    if (crtCanvas.width !== width || crtCanvas.height !== height) {
+      crtCanvas.width = width;
+      crtCanvas.height = height;
+    }
+    paintCrt(); // a new size clears the canvas
+  }
+
+  function showCrt() {
+    const on = !!crt && crtWanted;
+    crtCanvas.hidden = !on;
+    canvas.classList.toggle("underCrt", on);
+    const button = $("btnCrt");
+    button.disabled = !crt;
+    button.classList.toggle("active", crtWanted);
+    button.setAttribute("aria-pressed", String(crtWanted));
+    button.title = crtWanted ? "CRT on: click for a clean image." : "CRT off: click to enable the CRT filter.";
+    fitCrt();
+  }
+  $("btnCrt").addEventListener("click", () => {
+    crtWanted = !crtWanted;
+    writePref("crt_enabled", crtWanted);
+    showCrt();
+  });
+
   function fitScreen() {
     const rect = viewport.getBoundingClientRect();
     const full = document.fullscreenElement === viewport;
@@ -324,6 +392,7 @@
     const width = Math.max(1, Math.floor(Math.min(rect.width, height * SHAPE)));
     canvas.style.width = width + "px";
     canvas.style.height = Math.round(width / SHAPE) + "px";
+    fitCrt();
   }
   new ResizeObserver(fitScreen).observe(layout);
   new ResizeObserver(fitScreen).observe(viewport);
@@ -448,11 +517,23 @@
   }
   $("btnHardDisks").addEventListener("click", () => showHardDisks(hardDiskPanel.hidden));
 
+  showSound();
+  showCrt();
+  const crtReady = V86_PCCrt.loadShaders()
+    .then((sources) => { crt = V86_PCCrt.create(crtCanvas, sources); })
+    .catch((error) => status("No CRT filter: " + error.message))
+    .then(showCrt);
+
   applyScheme(SCHEMES.includes(readPref("layout_scheme")) ? readPref("layout_scheme") : "work", false);
   showHardDisks(false);
   enable();
   // The floppies of the last session go back into their drives.
   act(() => floppies.init().then(() => floppies.restoreMounts()));
 
-  window.V86_PCPage = { frames: 0, call, floppies, hardDisks };
+  // For the tests: one pixel of the CRT picture; x and y are parts of its size.
+  function crtPixel(x, y) {
+    paintCrt();
+    return crt.readPixel(Math.floor(x * crtCanvas.width), Math.floor(y * crtCanvas.height));
+  }
+  crtReady.then(() => { window.V86_PCPage = { frames: 0, call, floppies, hardDisks, crtPixel, sound }; });
 })();

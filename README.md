@@ -4,9 +4,10 @@ A PC emulator for the browser, for DOS games and programs on a 386 and later, fo
 example Windows 3.11. The core is [v86](https://github.com/copy/v86), compiled to
 WebAssembly.
 
-**Status:** a web page runs the PC: screen, keyboard, mouse, floppy, hard disk, CD-ROM
-and a disk library in the browser. There is no sound yet. See
-`implementation/NOTES.md`.
+**Status:** a web page runs the PC: screen, keyboard, mouse, floppy, hard disk, CD-ROM,
+disk libraries in the browser, sound and a CRT filter. There is no FM (AdLib) music, no
+snapshots and no automation yet. Windows 3.1 works; in Windows for Workgroups 3.11 the
+keyboard and the mouse do not respond. See `implementation/NOTES.md`.
 
 ## Build
 
@@ -37,7 +38,29 @@ Choose a bootable floppy or CD-ROM image and press the play button.
 - **CD-ROM:** the toolbar button. The CD is not kept: it stays until you turn the PC off.
   Memory and speed are in the second row of the toolbar (the arrow at the right).
 
+- **Screen:** the toolbar has the CRT filter (on at the start; it needs WebGL2), the two
+  fullscreen buttons and the mouse button. Click the screen to capture the mouse; `Esc`
+  releases it.
+- **Function keys:** move the pointer to the top of the screen (or touch it) for F1 to F12.
+- **Sound:** PC speaker and Sound Blaster 16 digital sound. The button with the loudspeaker
+  mutes it.
+- **Speed:** if your computer cannot do the chosen speed, the PC runs fewer instructions
+  and its clock stays with real time.
+
 Download what you cannot lose: a browser can delete its data.
+
+## Set up the software in the PC
+
+- **Sound Blaster:** port 220, IRQ 5, DMA 1 and 5. For DOS programs that read the
+  variable: `SET BLASTER=A220 I5 D1 H5 T6`. Windows 3.x needs its Sound Blaster 16 driver.
+- **CD-ROM in DOS:** load `MSCDEX.EXE` from your DOS folder (for example `C:\DOS`). A copy
+  of another DOS version says "Incorrect DOS version"; a Windows setup can change the path
+  in `AUTOEXEC.BAT` to its own copy.
+- **Network card in Windows for Workgroups:** it uses interrupt 10. If `win` stops at the
+  logo, set `INTERRUPT=10` in `PROTOCOL.INI`, or start with `win /n`.
+- **A floppy image that is not accepted** must have the exact size of a floppy. Some
+  programs add text at the end; keep only the disk:
+  `head -c 1474560 bad.img > good.img`.
 
 ## Make a distribution
 
@@ -57,6 +80,7 @@ chooses another output folder.
 for t in tests/library/*.test.js; do node $t || break; done
 for t in build build_dist keymap serve; do node tests/scripts/$t.test.js || break; done
 node tests/core/machine.test.js               # --only=<part of a name> runs one test
+node tests/core/audio.test.js
 node tests/browser/browser.test.js            # needs Chrome or Chromium
 ```
 

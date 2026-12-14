@@ -106,6 +106,7 @@ async function launch(options) {
     "--autoplay-policy=no-user-gesture-required",
     "--remote-debugging-port=0", "--user-data-dir=" + userDir,
     "--window-size=" + (opts.width || 1000) + "," + (opts.height || 900),
+    ...(opts.args || []),
     "about:blank",
   ];
   // Own process group: Chrome spawns helper processes, and closing must kill them all.

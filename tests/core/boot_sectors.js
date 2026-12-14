@@ -49,6 +49,43 @@ const functionKeys = () => floppy([
   0xeb, 0xf0,
 ]);
 
+// A tone of about 1000 Hz on the PC speaker: channel 2 of the timer, then port 61h.
+const speakerTone = () => floppy([
+  0xb0, 0xb6, 0xe6, 0x43,               // channel 2, both bytes, square wave
+  0xb0, 0xa9, 0xe6, 0x42, 0xb0, 0x04, 0xe6, 0x42, // divider 04A9h = 1193
+  0xe4, 0x61, 0x0c, 0x03, 0xe6, 0x61,   // gate and speaker on
+  ...HALT,
+]);
+
+// Plays `count` bytes of value F0h at 11025 Hz on the Sound Blaster (8 bits, DMA 1,
+// IRQ 5), and shows "D" after the interrupt that ends the block.
+function soundBlaster(count) {
+  const out = (port, value) => (port < 256 ? [0xb0, value, 0xe6, port] : [0xba, ...word(port), 0xb0, value, 0xee]);
+  const dsp = (value) => out(0x22c, value);
+  const code = (handler) => [
+    0x31, 0xc0, 0x8e, 0xd8, 0x8e, 0xc0,                   // ax = ds = es = 0
+    0xc7, 0x06, 0x34, 0x00, ...word(handler), 0xa3, 0x36, 0x00, // int 0Dh (IRQ 5)
+    0xbf, 0x00, 0x20, 0xb9, ...word(count), 0xb0, 0xf0, 0xfc, 0xf3, 0xaa, // the samples at 2000h
+    0xe4, 0x21, 0x24, 0xdf, 0xe6, 0x21,                   // unmask IRQ 5
+    ...out(0x226, 1), ...out(0x226, 0),                   // reset the DSP
+    0xba, 0x2a, 0x02, 0xec, 0x3c, 0xaa, 0x75, 0xfb,       // wait for AAh
+    ...out(0x0a, 5), ...out(0x0c, 0), ...out(0x0b, 0x49), // DMA 1: one block, from memory
+    ...out(0x02, 0x00), ...out(0x02, 0x20), ...out(0x83, 0),
+    ...out(0x03, (count - 1) & 0xff), ...out(0x03, (count - 1) >> 8), ...out(0x0a, 1),
+    ...dsp(0xd1), ...dsp(0x40), ...dsp(0xa5),             // speaker on; 11025 Hz
+    ...dsp(0x14), ...dsp((count - 1) & 0xff), ...dsp((count - 1) >> 8),
+    0xfb, 0x80, 0x3e, 0x00, 0x05, 0x01, 0x75, 0xf9,       // sti; wait for [500h] = 1
+    0xb8, 0x44, 0x0e, 0xcd, 0x10,                         // show "D"
+    ...HALT,
+  ];
+  const handler = ORIGIN + code(0).length;
+  return floppy([...code(handler),
+    0x50, 0x52, 0xc6, 0x06, 0x00, 0x05, 0x01,             // push ax, dx; [500h] = 1
+    0xba, 0x2e, 0x02, 0xec, 0xb0, 0x20, 0xe6, 0x20,       // acknowledge the card and the PIC
+    0x5a, 0x58, 0xcf,                                     // pop dx, ax; iret
+  ]);
+}
+
 // Enters 32-bit protected mode and writes two values above 1 MB.
 function protectedMode() {
   const code = (gdtr, entry) => [
@@ -122,4 +159,4 @@ const writeSector = (drive) => floppy([
   ...HALT,
 ]);
 
-module.exports = { FLOPPY_BYTES, floppy, print, echo, functionKeys, protectedMode, halfWhite, clockDate, timeStamp, mouseBytes, writeSector };
+module.exports = { FLOPPY_BYTES, floppy, print, echo, speakerTone, soundBlaster, functionKeys, protectedMode, halfWhite, clockDate, timeStamp, mouseBytes, writeSector };

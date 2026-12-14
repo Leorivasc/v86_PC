@@ -15,6 +15,8 @@
 
   const TextScreen = typeof module !== "undefined" && module.exports
     ? require("./text_screen.js") : root.V86_PCTextScreen;
+  const AudioMix = typeof module !== "undefined" && module.exports
+    ? require("./audio_mix.js") : root.V86_PCAudioMix;
 
   const DEFAULT_MIPS = 50;
   const DEFAULT_MEMORY_MB = 32;
@@ -23,6 +25,8 @@
   // With a host clock: the real time that the CPU gets in one frame. The rest of the
   // frame is for the picture and for the input.
   const HOST_MS_PER_FRAME = 12;
+  // The Sound Blaster is asked for more digital sound when less than this waits.
+  const DAC_AHEAD_MS = 10;
   const FLOPPY_SIZES = [163840, 184320, 327680, 368640, 737280, 1228800, 1474560, 2949120];
 
   const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -209,6 +213,39 @@
       };
       screen.update_buffer = (layers) => { for (const layer of layers) this.blit(layer); };
       this.watchText(screen);
+      this.watchAudio();
+    }
+
+    watchAudio() {
+      const audio = this.audio = AudioMix.create();
+      const on = (name, listener) => this.emulator.add_listener(name, listener);
+      // What sounded before a change keeps the old setting.
+      const change = (name, apply) => on(name, (value) => { audio.render(this.host.clock.now()); apply(value); });
+      this.dacOn = false;
+      change("pcspeaker-enable", () => audio.speakerGate(true));
+      change("pcspeaker-disable", () => audio.speakerGate(false));
+      change("pcspeaker-update", ([mode, reload]) => audio.speakerTone(mode, reload));
+      change("dac-tell-sampling-rate", (rate) => audio.dacRate(rate));
+      on("dac-enable", () => { this.dacOn = true; });
+      on("dac-disable", () => { this.dacOn = false; });
+      on("dac-send-data", ([left, right]) => audio.dacData(left, right));
+    }
+
+    // Plays the sound up to now, and takes more from the Sound Blaster. The card raises
+    // its interrupt when it has given a whole block, so a program waits for the sound.
+    feedAudio() {
+      this.audio.render(this.host.clock.now());
+      while (this.dacOn) {
+        const waiting = this.audio.dacQueuedMs();
+        if (waiting >= DAC_AHEAD_MS) break;
+        this.emulator.bus.send("dac-request-data");
+        if (this.audio.dacQueuedMs() <= waiting) break;
+      }
+    }
+
+    // The sound since the last call: {left, right} at 48000 Hz, or null for silence.
+    takeAudio() {
+      return this.audio.take();
     }
 
     // Keeps the text cells and the font, to draw the text modes.
@@ -262,8 +299,10 @@
           // A halted CPU runs no instructions: move the clock to the next event.
           if (this.cpu.in_hlt[0]) clock.idleMs += Math.max(0.05, Math.min(wait, end - clock.now()));
           runTimers();
+          this.feedAudio();
           await null; // lets the core put a new JIT module in place
         }
+        this.feedAudio();
         // As a monitor does: draws a graphics mode and moves the retrace bits.
         this.cpu.devices.vga.screen_fill_buffer();
         this.frameCount++;
@@ -428,6 +467,8 @@
       // restarts: the clock stands still until the restart is done.
       clock.cpu = null;
       this.emulator.restart();
+      this.audio.reset();
+      this.dacOn = false;
       clock.cpu = this.cpu;
       clock.last = clock.counter();
       this.host.runTimers();

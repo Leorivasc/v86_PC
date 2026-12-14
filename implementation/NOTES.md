@@ -6,14 +6,17 @@ Read this file before planning. Update it after every improvement.
 names and commit messages are in English. Conversations may be in any language (the user
 writes in Spanish).
 
-## Status (2026-12-12)
+## Status (2026-12-14)
 
 - **Phase 0 (feasibility): done.** v86 builds, boots FreeDOS in Node and in Chrome, and
   can run repeatably (finding 1).
 - **Phase 1 (the core as a library): done.** `scripts/build-core.sh`,
-  `web/js/core/pc_machine.js`, 20 machine tests and 2 script tests.
-- **Phase 2 (the web shell): step 1 done.** A page runs the PC: screen, keyboard, mouse,
-  floppy, hard disk, CD-ROM, speed and memory (finding 4). No sound, nothing stored.
+  `web/js/core/pc_machine.js`, tests in Node.
+- **Phase 2 (the web shell): in progress.** Done: the page, floppy and hard-disk libraries
+  with remote sync, `dist/`, CRT filter, function keys, sound (step 1). Not done:
+  snapshots, screen keyboard, automation and MCP.
+- **Used by the user:** DOS 6.22, a CD-ROM driver, Windows 3.1 and DOOM work. Windows for
+  Workgroups 3.11 has no keyboard and mouse inside Windows (open).
 
 ## Goal (from the user)
 
@@ -204,10 +207,13 @@ A patch is a generic fix, goes in its own commit, comes with a test and is liste
 
 ## Next step
 
-1. **Sound** (PC speaker and Sound Blaster digital), then FM (finding 2). The user's
-   choice of priority.
-2. The disk library with revisions, snapshots in the page, automation and MCP, sync, as
-   in `pce_MAC` (see `PORTING.md` there).
+The user chooses the priority. Candidates:
+
+1. **FM (AdLib) music**, sound step 2 (finding 2).
+2. Snapshots in the page, then automation and MCP, as in `pce_MAC` (see `PORTING.md`
+   there).
+3. Windows for Workgroups 3.11: keyboard and mouse.
+4. Speed: why the user's computer reaches only about 30 MIPS in Windows.
 
 Open: which system the page starts with (FreeDOS in the site means to publish its
 license and sources); hard disks larger than memory allows (a snapshot and each read
@@ -268,7 +274,7 @@ must say where the source code is.
 ## Tests by the user
 
 - 2026-12-12: a Windows 98 boot floppy in drive A and a DOOM ISO in the CD-ROM drive:
-  DOOM runs. No sound (there is none yet). No automatic test of this, because the
+  DOOM runs. No sound (there was none then). No automatic test of this, because the
   software is the user's.
 
 ## Not verified
@@ -280,9 +286,9 @@ must say where the source code is.
 - The mouse button of the page (headless Chrome gives no Pointer Lock test here).
 - `dist/` on a real Apache server (`.htaccess`).
 
-- Windows 3.11 (needs the user's disks). Installing MS-DOS or FreeDOS on the hard disk.
 - DOS games other than DOOM. How fast and smooth DOOM is was not reported.
-- Sound of any kind.
+- Sound Blaster with real programs (the user says that sound works); the CRT filter on a
+  real GPU.
 - The mouse in the page (Pointer Lock); the machine's mouse is tested in Node.
 - Second floppy drive, a snapshot with a large hard disk.
 - CD-ROM: the user booted a Windows 98 CD to DOS in the page (2026-12-12). There is
@@ -385,3 +391,35 @@ before, so the two runs differ in that setting too. Not verified: input lag.
 - With the mouse not captured, a click in the top 56 pixels of the screen area gives the
   keyboard to the screen but does not capture the mouse.
 - Not verified: touch devices, Firefox, Safari.
+
+## CRT filter (2026-12-14)
+
+- A button next to the fullscreen buttons. On by default; kept in `v86_pc_crt_enabled`.
+- `#crt` is a WebGL2 canvas over `#screen` (`web/js/render/crt.js`). `#screen` stays the 2D
+  canvas with the clean picture, the keyboard and the mouse; it is transparent under the CRT.
+- The shader is unchanged from the sibling projects, so it also has their composite color
+  bleed. The scanlines show only when the picture is large enough (fullscreen).
+- Without WebGL2 the button is off and the picture is clean.
+- Not verified: a real GPU, Firefox, Safari, the cost in speed with Windows.
+- The picture has a black border (3 % on each side): without it the tube corners cut the
+  first character, where the DOS prompt is.
+- The test Chrome has no WebGL2. The two CRT tests run in a second one that draws in
+  software (`glTest`); it is too slow for the whole suite.
+
+## CD-ROM driver in DOS (2026-12-14, user's install)
+
+`MSCDEX.EXE` said "Incorrect DOS version": `AUTOEXEC.BAT` loaded the copy in
+`C:\WINDOWS` (1992) and not the one of DOS 6.22 in `C:\DOS`. A setting in the guest; the
+user changed the line. No change to the program.
+
+## Sound, step 1 (2026-12-14)
+
+- `web/js/core/audio_mix.js` makes 48000 Hz stereo from the timer's channel 2 (square
+  wave) and from the Sound Blaster's digital data, in the time of the PC. The machine asks
+  the card for data itself (`feedAudio`), so a program that waits for the end of a sound
+  does not wait for ever. The worker sends the samples; `web/js/app/sound.js` plays them.
+- Not done: FM (AdLib) music (step 2); the card's mixer volumes; sound made by toggling
+  bit 1 of port 61h while the gate is off (v86 does not report it).
+- Tried by the user (2026-12-14): the sound works. Which programs, and if Sound Blaster
+  or only the speaker, was not reported.
+- Not verified: Firefox, Safari.

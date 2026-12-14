@@ -632,6 +632,16 @@ canvas.crtEnabled.crtDisabled {
   image-rendering: pixelated;
 }
 
+/* The CRT picture lies over the screen, which keeps the keyboard and the mouse. */
+#crt {
+  position: absolute;
+  pointer-events: none;
+}
+
+#screen.underCrt {
+  opacity: 0;
+}
+
 .fileBtn {
   position: relative;
   cursor: pointer;

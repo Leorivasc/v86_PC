@@ -9,6 +9,9 @@ const sectors = require("../core/boot_sectors.js");
 
 const tests = [];
 const test = (name, run) => tests.push({ name, run });
+// A test that needs WebGL2 runs in a second Chrome that draws it in software. That is slow,
+// so the other tests run without WebGL2, with the CRT filter off.
+const glTest = (name, run) => tests.push({ name, run, gl: true });
 let chrome, base;
 
 // Each test has its own disk library: the profile of the browser is one for all tests.
@@ -137,6 +140,70 @@ test("the status line is in the lower right corner of the screen", async (page) 
   assert.ok(area.x + area.width - (line.x + line.width) <= 10, "at the right edge");
   assert.ok(area.y + area.height - (line.y + line.height) <= 10, "at the bottom edge");
   assert.ok(line.x > area.x + area.width / 2, "not on the left, where the DOS prompt is");
+});
+
+// The brightness of one point of the CRT picture; x and y are parts of its size (0 to 1).
+const crtLight = (page, x, y) => page.evaluate(`V86_PCPage.crtPixel(${x}, ${y}).slice(0, 3).reduce((a, b) => a + b) / 3`);
+
+glTest("the CRT filter draws the picture of the PC, the right way up", async (page) => {
+  await boot(page, sectors.halfWhite());
+  await page.waitFor('document.getElementById("screen").width === 320', 30000, "mode 13h");
+  await page.sleep(300);
+  assert.equal(await page.evaluate('document.getElementById("btnCrt").getAttribute("aria-pressed")'), "true");
+  assert.ok(await visible(page, "crt"), "the CRT picture is shown");
+  assert.ok(await crtLight(page, 0.5, 0.25) > 150, "white in the top half");
+  assert.ok(await crtLight(page, 0.5, 0.75) < 40, "black in the bottom half");
+  // A black border keeps the corners of the picture inside the round tube: the DOS prompt
+  // is in a corner.
+  assert.ok(await crtLight(page, 0.5, 0.015) < 40, "the border");
+  assert.ok(await crtLight(page, 0.5, 0.07) > 150, "the picture inside the border");
+  const screen = await rect(page, "#screen"), crt = await rect(page, "#crt");
+  assert.ok(Math.abs(screen.x - crt.x) <= 2 && Math.abs(screen.y - crt.y) <= 2, "over the screen");
+  assert.ok(Math.abs(screen.width - crt.width) <= 2 && Math.abs(screen.height - crt.height) <= 2, "the same size");
+  // The picture stays when the PC is paused and the window changes its size.
+  await click(page, "pause");
+  await page.sleep(300);
+  await page.setViewport(800, 700);
+  await page.sleep(300);
+  assert.ok(await crtLight(page, 0.5, 0.25) > 150, "still drawn");
+});
+
+glTest("the CRT button gives a clean image, and the choice is kept", async (first) => {
+  assert.equal(await visible(first, "crt"), true);
+  await click(first, "btnCrt");
+  assert.equal(await visible(first, "crt"), false);
+  assert.equal(await first.evaluate('getComputedStyle(document.getElementById("screen")).opacity'), "1");
+  const page = await reopen(first);
+  try {
+    assert.equal(await page.evaluate('document.getElementById("btnCrt").getAttribute("aria-pressed")'), "false");
+    assert.equal(await visible(page, "crt"), false);
+    await click(page, "btnCrt");
+    assert.equal(await visible(page, "crt"), true);
+  } finally {
+    await page.evaluate('localStorage.removeItem("v86_pc_crt_enabled")');
+    await page.close();
+  }
+});
+
+const soundSeconds = (page) => page.evaluate("V86_PCPage.sound.played() / 48000");
+
+test("the sound of the PC reaches the page, and the button mutes it", async (first) => {
+  await choose(first, "floppy", sectors.speakerTone());
+  await press(first, "start"); // a real click: the browser then allows sound
+  await first.waitFor("V86_PCPage.sound.played() > 24000", 30000, "half a second of sound");
+  assert.equal(await first.evaluate("V86_PCPage.sound.state()"), "running");
+  await click(first, "btnAudio");
+  assert.equal(await first.evaluate('document.getElementById("btnAudio").getAttribute("aria-pressed")'), "false");
+  const before = await soundSeconds(first);
+  await first.sleep(500);
+  assert.equal(await soundSeconds(first), before, "nothing while muted");
+  const page = await reopen(first);
+  try {
+    assert.equal(await page.evaluate('document.getElementById("btnAudio").getAttribute("aria-pressed")'), "false");
+  } finally {
+    await page.evaluate('localStorage.removeItem("v86_pc_audio_enabled")');
+    await page.close();
+  }
 });
 
 test("pause stops the pictures and resume continues", async (page) => {
@@ -388,12 +455,14 @@ test("the remote sync settings open from the library", async (page) => {
   const only = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7).toLowerCase();
   const server = await start(0);
   base = "http://127.0.0.1:" + server.address().port;
-  chrome = await launch({});
+  const chromes = {};
+  const browser = async (gl) => (chromes[gl] = chromes[gl] || await launch(gl ? { args: ["--enable-unsafe-swiftshader"] } : {}));
   let passed = 0, failed = 0;
   for (const t of tests) {
     if (only && !t.name.toLowerCase().includes(only)) continue;
     let page;
     try {
+      chrome = await browser(!!t.gl);
       page = await openPage();
       await t.run(page);
       assert.deepEqual(page.console, []);
@@ -405,7 +474,7 @@ test("the remote sync settings open from the library", async (page) => {
     }
     if (page) await page.close().catch(() => {});
   }
-  await chrome.close();
+  for (const each of Object.values(chromes)) await each.close();
   server.close();
   console.log("\n" + passed + " passed, " + failed + " failed");
   if (!passed && !failed) console.log("No test matches.");

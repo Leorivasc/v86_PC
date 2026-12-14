@@ -53,3 +53,9 @@ own (`roms/user/`, ignored by git).
 
 `web/`, `scripts/` and `tests/` are this project's code, under GPL v2. Project
 supervision: Leonel Rivas. Programming: Claude (Anthropic), through Claude Code.
+
+## CRT shader
+
+`web/js/render/shaders/` holds the CRT shader by Timothy Lottes (public domain), as it was
+adapted in jsA8E and used in pce_ST. `web/js/render/crt.js` is based on the renderer of pce_ST
+(GPL v2).

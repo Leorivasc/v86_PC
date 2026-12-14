@@ -1,12 +1,13 @@
 // Runs the machine off the page's thread. The page sends {id, command, args}; the
 // worker answers {id, result} or {id, error}, and sends these events: "frame" (a
-// picture), "floppyChanged" (the guest wrote a floppy), "activity" (disk LEDs).
+// picture), "sound" (stereo samples), "floppyChanged" (the guest wrote a floppy), "activity" (disk LEDs).
 // The floppies and the CD come from the page. The worker reads the hard disks from their
 // library and saves what the PC writes on them.
 /* global importScripts, V86_PCCoreFactory, V86_PCMachine, V86_PCHardDiskLibrary */
 "use strict";
 
-importScripts("../build/out/v86_pc_core.js", "js/core/text_screen.js", "js/core/pc_machine.js",
+importScripts("../build/out/v86_pc_core.js", "js/core/text_screen.js", "js/core/audio_mix.js",
+  "js/core/pc_machine.js",
   "js/core/hd_library.js");
 
 // How often the writes of the PC go to the libraries.
@@ -93,6 +94,8 @@ async function loop(current) {
       owed--;
       stepped = true;
     }
+    const sound = current === machine && current.takeAudio();
+    if (sound) self.postMessage({ event: "sound", ...sound }, [sound.left.buffer, sound.right.buffer]);
     if (stepped && current === machine) {
       postPicture(current);
       const activity = current.takeActivity();
