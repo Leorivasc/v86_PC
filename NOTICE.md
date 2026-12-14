@@ -31,7 +31,8 @@ run inside the emulated PC.
 ## pce_MAC
 
 `scripts/serve.js`, `scripts/dist.htaccess` and `tests/browser/cdp.js` come from pce_MAC (GPL v2, by Leo Rivas),
-changed here. The look of the page also comes from pce_MAC: `web/style.css`, the layout of
+changed here. The WebSocket client is in `automation/websocket.js`, and the MCP part of
+`automation/mcp_server.js` follows pce_MAC's. The look of the page also comes from pce_MAC: `web/style.css`, the layout of
 `web/index.html`, `web/vendor/` and `web/assets/`.
 
 ## pce_ST
@@ -58,7 +59,7 @@ own (`roms/user/`, ignored by git).
 
 ## Project code
 
-`web/`, `scripts/` and `tests/` are this project's code, under GPL v2. Project
+`web/`, `automation/`, `scripts/` and `tests/` are this project's code, under GPL v2. Project
 supervision: Leonel Rivas. Programming: Claude (Anthropic), through Claude Code.
 
 ## CRT shader

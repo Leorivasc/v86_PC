@@ -171,6 +171,9 @@ const commands = {
   readFloppy(slot) { return machine.readFloppy(slot); },
   readHardDisk(unit) { return machine.readHardDisk(unit); },
   screenText() { return machine.screenText(); },
+  inspect() { return machine.inspect(); },
+  registers() { return machine.registers(); },
+  readMemory([address, length]) { return machine.readMemory(address, length); },
 };
 
 // One command at a time: a start must end before the next command.

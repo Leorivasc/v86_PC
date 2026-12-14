@@ -184,20 +184,19 @@
   }
 
   $("start").addEventListener("click", () => { sound.resume(); act(start); });
-  $("pause").addEventListener("click", () => {
-    paused = !paused;
+  function setPaused(value) {
+    paused = value;
     enable();
     status(paused ? "Paused." : "Running.");
-    call("pause", paused).catch(report);
-  });
-  $("reset").addEventListener("click", () => act(async () => {
+    return call("pause", paused);
+  }
+  async function reset() {
     await call("reset");
-    paused = false;
-    enable();
-    await call("pause", false);
-    status("Running.");
+    await setPaused(false);
     canvas.focus();
-  }));
+  }
+  $("pause").addEventListener("click", () => setPaused(!paused).catch(report));
+  $("reset").addEventListener("click", () => act(reset));
   $("power").addEventListener("click", () => act(powerOff));
 
   // ---- sound ----
@@ -227,26 +226,30 @@
     showName("floppyName", file.name);
     act(async () => {
       $("floppy").value = ""; // the same file can be chosen again
-      const converted = V86_PCFloppyImage.toLibraryFile(file.name, new Uint8Array(await file.arrayBuffer()));
-      if (!FLOPPY_SIZES.includes(converted.bytes.length)) {
-        status("Not a floppy image: " + converted.bytes.length + " bytes.");
-        showNames();
-        return;
-      }
-      // The floppy goes through the library: a new entry, or a new revision of the entry
-      // with the same name. Then it goes into A:.
-      let info;
-      try {
-        info = await floppies.addFile(converted.name, converted.bytes, "root");
-      } catch (error) {
-        if (error.code !== "disk_library_duplicate") throw error;
-        const same = floppies.listFiles("root").find((f) => f.name.toUpperCase() === converted.name.toUpperCase());
-        info = await floppies.replaceFile(same.id, converted.name, converted.bytes);
-      }
-      await floppies.mountFile(info.id, 0);
-      status(running ? "Floppy inserted." : info.name + " is in drive A.");
+      await insertFloppyFile(file.name, new Uint8Array(await file.arrayBuffer()), 0);
     });
   });
+  async function insertFloppyFile(name, bytes, slot) {
+    const converted = V86_PCFloppyImage.toLibraryFile(name, bytes);
+    if (!FLOPPY_SIZES.includes(converted.bytes.length)) {
+      status("Not a floppy image: " + converted.bytes.length + " bytes.");
+      showNames();
+      return null;
+    }
+    // The floppy goes through the library: a new entry, or a new revision of the entry
+    // with the same name. Then it goes into the drive.
+    let info;
+    try {
+      info = await floppies.addFile(converted.name, converted.bytes, "root");
+    } catch (error) {
+      if (error.code !== "disk_library_duplicate") throw error;
+      const same = floppies.listFiles("root").find((f) => f.name.toUpperCase() === converted.name.toUpperCase());
+      info = await floppies.replaceFile(same.id, converted.name, converted.bytes);
+    }
+    await floppies.mountFile(info.id, slot);
+    status(running ? "Floppy inserted." : info.name + " is in drive " + "AB"[slot] + ".");
+    return info.name;
+  }
   $("eject").addEventListener("click", () => act(async () => {
     if (mountedIds[0]) await floppies.unmountFile(mountedIds[0]);
     status("Drive A is empty.");
@@ -535,5 +538,77 @@
     paintCrt();
     return crt.readPixel(Math.floor(x * crtCanvas.width), Math.floor(y * crtCanvas.height));
   }
-  crtReady.then(() => { window.V86_PCPage = { frames: 0, call, floppies, hardDisks, crtPixel, sound }; });
+  // ---- control by a program ----
+
+  // The actions of the toolbar and the panels, for automation/. They wait for the
+  // actions of the user, and they give their errors to the caller.
+  const inTurn = (action) => new Promise((resolve, reject) => {
+    actions = actions.then(action).then(resolve, reject);
+  });
+  const needRunning = () => { if (!running) throw new Error("The machine is off."); };
+  const control = {
+    async state() {
+      const mounts = await hardDisks.getMounts(), list = await hardDisks.list();
+      const nameOf = (id) => { const entry = list.find((e) => e.id === id); return entry ? entry.name : null; };
+      return {
+        running, paused, status: $("status").textContent,
+        floppies: drives.map((d) => (d ? d.name : null)), cd: cd ? cd.name : null,
+        hardDisks: mounts.map(nameOf), mips: Number($("mips").value), memoryMB: Number($("memory").value),
+        pictures: window.V86_PCPage.frames,
+        machine: running ? await call("inspect") : null,
+      };
+    },
+    power: ({ on, mips, memoryMB }) => inTurn(async () => {
+      for (const [id, value] of [["mips", mips], ["memory", memoryMB]]) {
+        if (value === undefined) continue;
+        if (![...$(id).options].some((o) => o.value === String(value))) {
+          throw new Error("Unknown " + id + " value: " + value + ". One of: " + [...$(id).options].map((o) => o.value).join(", "));
+        }
+        $(id).value = String(value);
+      }
+      if (running) await powerOff();
+      if (on) await start();
+    }),
+    pause: (value) => inTurn(async () => { needRunning(); await setPaused(!!value); }),
+    reset: () => inTurn(async () => { needRunning(); await reset(); }),
+    key(code, down) {
+      needRunning();
+      if (!V86_PCKeymap.scancodes(code, down).length) throw new Error("Unknown key: " + code);
+      key(code, down);
+    },
+    releaseKeys() { for (const code of Array.from(held)) key(code, false); },
+    async mouse(dx, dy, mask) {
+      needRunning();
+      await call("mouse", [dx, dy, mask]);
+    },
+    // The picture of the PC as it is, without the CRT filter.
+    screenshot: () => ({ width: canvas.width, height: canvas.height, png: canvas.toDataURL("image/png").split(",")[1] }),
+    async screenText() { needRunning(); return call("screenText"); },
+    async registers() { needRunning(); return call("registers"); },
+    async readMemory(address, length) { needRunning(); return Array.from(await call("readMemory", [address, length])); },
+    async listDisks() {
+      const list = await hardDisks.list();
+      return {
+        floppies: floppies.listAllFiles().map((f) => ({ id: f.id, name: f.name })),
+        hardDisks: list.map((e) => ({ id: e.id, name: e.name })),
+      };
+    },
+    mountFloppy: (slot, id) => inTurn(() => floppies.mountFile(id, slot).then(() => {})),
+    insertFloppy: (slot, name, base64) => inTurn(async () => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const added = await insertFloppyFile(name, bytes, slot);
+      if (!added) throw new Error($("status").textContent);
+      return added;
+    }),
+    ejectFloppy: (slot) => inTurn(async () => {
+      if (mountedIds[slot]) await floppies.unmountFile(mountedIds[slot]);
+    }),
+    // Takes effect at the next start of the PC.
+    mountHardDisk: (unit, id) => inTurn(async () => {
+      await hardDisks.setMount(unit, id);
+      await hardDiskUI.refresh();
+    }),
+  };
+
+  crtReady.then(() => { window.V86_PCPage = { frames: 0, call, floppies, hardDisks, crtPixel, sound, control }; });
 })();

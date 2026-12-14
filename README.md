@@ -6,8 +6,7 @@ WebAssembly.
 
 **Status:** a web page runs the PC: screen, keyboard, mouse, floppy, hard disk, CD-ROM,
 disk libraries in the browser, sound (with FM music) and a CRT filter. There are no
-snapshots and no automation yet. Windows 3.1 works; in Windows for Workgroups 3.11 the
-keyboard and the mouse do not respond. DOS games such as DOOM and Blood run. See `implementation/NOTES.md`.
+snapshots yet. A program can control the page (MCP). Windows 3.1 and Windows for Workgroups 3.11 work. DOS games such as DOOM and Blood run. See `implementation/NOTES.md`.
 
 ## Build
 
@@ -64,6 +63,11 @@ Download what you cannot lose: a browser can delete its data.
   programs add text at the end; keep only the disk:
   `head -c 1474560 bad.img > good.img`.
 
+## Control from a program (MCP)
+
+`automation/mcp_server.js` controls the PC in the page that is open in Chrome: screen,
+keyboard, mouse, disks, power, speed and memory. See `AUTOMATION.md`.
+
 ## Make a distribution
 
 ```bash
@@ -86,6 +90,7 @@ node tests/core/run_loop.test.js
 node tests/core/audio.test.js
 scripts/build-opl.sh                          # only the FM synthesizer (build-core.sh runs it)
 node tests/browser/browser.test.js            # needs Chrome or Chromium
+node tests/automation/mcp.test.js             # needs Chrome or Chromium
 ```
 
 ## Use the core from Node

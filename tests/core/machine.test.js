@@ -119,6 +119,31 @@ test("a host that is too slow runs fewer instructions and keeps the time", async
   assert.ok(machine.host.clock.instructions < 10000 * 1000 * 1000 / 2, "not the full quota");
 });
 
+test("inspect reports the time, the screen and the interrupts of the timer", async () => {
+  const machine = await boot({ floppyA: sectors.timerTicks(1193), mips: 20 });
+  await machine.stepFrames(400);
+  const before = machine.inspect();
+  await machine.stepFrames(60);
+  const after = machine.inspect();
+  assert.ok(Math.abs(after.timeMs - before.timeMs - 1000) < 2);
+  assert.equal(after.frames - before.frames, 60);
+  assert.equal(after.timerHz, 1000);
+  assert.ok(Math.abs(after.timerInterrupts - before.timerInterrupts - 1000) < 20);
+  assert.equal(after.clockMips, 20);
+  assert.equal(after.graphical, false);
+});
+
+test("memory and registers can be read, and a length past the end is refused", async () => {
+  const machine = await boot({ floppyA: sectors.protectedMode() });
+  await waitFor(machine, () => machine.peek8(0x100004) === 0xf0);
+  assert.deepEqual(Array.from(machine.readMemory(0x100000, 4)), [0x78, 0x56, 0x34, 0x12]);
+  const registers = machine.registers();
+  assert.equal(registers.protectedMode, true);
+  assert.deepEqual(Object.keys(registers).slice(0, 9), ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi", "eip"]);
+  assert.throws(() => machine.readMemory(8 * 1024 * 1024 - 2, 4), /outside the memory/);
+  assert.throws(() => machine.readMemory(-1, 1), /outside the memory/);
+});
+
 // A host that runs `perMs` instructions in a millisecond, on a PC that asks for more.
 async function slowHost(perMs) {
   let machine = null, speed = perMs;

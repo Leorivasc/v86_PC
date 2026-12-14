@@ -14,10 +14,11 @@ writes in Spanish).
   `web/js/core/pc_machine.js`, tests in Node.
 - **Phase 2 (the web shell): in progress.** Done: the page, floppy and hard-disk libraries
   with remote sync, `dist/`, CRT filter, function keys, sound (with FM music). Not done:
-  snapshots, screen keyboard, automation and MCP.
+  snapshots, screen keyboard, automation without a browser.
+  MCP on the open page: done ("MCP on the page").
 - **Used by the user:** DOS 6.22, a CD-ROM driver, Windows 3.1, DOOM and Blood work, with
-  Sound Blaster and FM sound. Windows for Workgroups 3.11 has no keyboard and mouse
-  inside Windows (open). Blood is playable at 320x200 after "Slow motion in games".
+  Sound Blaster and FM sound. The keyboard and the mouse
+  work in Windows for Workgroups 3.11 ("Windows for Workgroups on 2026-12-14"). Blood is playable at 320x200 after "Slow motion in games".
 
 ## Goal (from the user)
 
@@ -211,9 +212,8 @@ A patch is a generic fix, goes in its own commit, comes with a test and is liste
 
 The user chooses the priority. Candidates:
 
-1. Snapshots in the page, then automation and MCP, as in `pce_MAC` (see `PORTING.md`
-   there).
-2. Windows for Workgroups 3.11: keyboard and mouse.
+1. Automation without a browser, then snapshots in the page.
+2. The CD-ROM and snapshots in the automation.
 3. Speed: about 30 MIPS on the user's computer. The known limits are in v86: code that
    is written while it runs, and the planar VGA writes in JavaScript.
 
@@ -482,3 +482,28 @@ Test: a program counts the interrupts of a 1000 Hz timer on a host of 20 MIPS (b
 Measured in the user's Chrome, in the game at 320x200: 916-939 of 961 interrupts a second
 (95-98 %; before: 32 %), 27-32 MIPS, 60 pictures per second sent to the page. The user
 says that the game is much better.
+
+## MCP on the page (2026-12-14)
+
+The user wants an AI tool to control the emulator, first the one in their open tab, later
+also a headless one. See `AUTOMATION.md`.
+
+- The server talks to Chrome's debugging port and calls `V86_PCPage.control` (`ui.js`),
+  which does the same actions as the toolbar and the panels, in the same queue.
+- `V86_PCMachine` has `inspect()`, `registers()` and `readMemory()`.
+- Power off, restart and reset need `confirm: true`.
+- In the user's Chrome (2026-12-14): state, disk lists, screenshot, power on, screen text,
+  typing, measure and registers work. Not verified there: mouse, mounting disks; not
+  verified: as a server of Claude Code.
+- Next: a headless PC in Node (repeatable, disks from files).
+
+## Windows for Workgroups on 2026-12-14
+
+Tried through the MCP server on the user's disk, at 150 MIPS selected: Windows starts,
+shows that the network driver did not load, and then the Program Manager. The mouse moves,
+Enter and Alt menus work, and Solitaire opens in under 3 s. 24-34 MIPS, 60 pictures per
+second, the time of the PC 100 %.
+
+The hang of 2026-12-13 (no keyboard or mouse) did not happen. The cause of the change is
+not known: the program changed (timer slice, clock) and the disk may have changed too
+(before, the network driver loaded as far as a login box). Not tried: clicks, long use.

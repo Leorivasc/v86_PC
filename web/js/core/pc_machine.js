@@ -234,6 +234,49 @@
       screen.update_buffer = (layers) => { for (const layer of layers) this.blit(layer); };
       this.watchText(screen);
       this.watchAudio();
+      this.watchTimer();
+    }
+
+    // Counts the interrupts of the PC's timer (IRQ 0), for inspect().
+    watchTimer() {
+      this.timerInterrupts = 0;
+      const cpu = this.cpu, raise = cpu.device_raise_irq;
+      cpu.device_raise_irq = (irq) => {
+        if (irq === 0) this.timerInterrupts++;
+        raise.call(cpu, irq);
+      };
+    }
+
+    // What the PC is doing: its time, its screen, its speed and its timer.
+    inspect() {
+      const { clock } = this.host;
+      const timeMs = clock.now();
+      const { width, height } = this.graphical ? this.picture : this.text.picture();
+      const reload = this.cpu.devices.pit.counter_reload[0] || 0x10000;
+      return {
+        timeMs, frames: this.frameCount, instructions: clock.instructions, clockMips: clock.perMs / 1000,
+        graphical: this.graphical, width, height,
+        timerHz: Math.round(1193181.6666 / reload), timerInterrupts: this.timerInterrupts,
+      };
+    }
+
+    // A copy of `length` bytes of the physical memory.
+    readMemory(address, length) {
+      if (!(address >= 0 && length >= 0 && address + length <= this.cpu.mem8.length)) {
+        throw new Error("The range is outside the memory: " + address + " + " + length);
+      }
+      return this.cpu.mem8.slice(address, address + length);
+    }
+
+    registers() {
+      const cpu = this.cpu;
+      const out = {};
+      ["eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"].forEach((name, i) => { out[name] = cpu.reg32[i] >>> 0; });
+      out.eip = cpu.instruction_pointer[0] >>> 0;
+      out.cr0 = cpu.cr[0] >>> 0;
+      out.protectedMode = !!(cpu.cr[0] & 1);
+      out.paging = !!(cpu.cr[0] & 0x80000000);
+      return out;
     }
 
     watchAudio() {
