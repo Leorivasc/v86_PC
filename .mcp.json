@@ -1,1 +1,12 @@
-{ "mcpServers": { "v86-pc": { "command": "node", "args": ["automation/mcp_server.js", "--cwd", "."] } } }
+{
+  "mcpServers": {
+    "v86-pc": {
+      "command": "node",
+      "args": ["automation/mcp_server.js", "--cwd", "."]
+    },
+    "v86-pc-headless": {
+      "command": "node",
+      "args": ["automation/mcp_server.js", "--headless", "--cwd", "."]
+    }
+  }
+}

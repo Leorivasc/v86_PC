@@ -66,7 +66,8 @@ Download what you cannot lose: a browser can delete its data.
 ## Control from a program (MCP)
 
 `automation/mcp_server.js` controls the PC in the page that is open in Chrome: screen,
-keyboard, mouse, disks, power, speed and memory. See `AUTOMATION.md`.
+keyboard, mouse, disks, power, speed and memory. With `--headless` it runs a PC in Node,
+with no browser, and the same calls give the same result. See `AUTOMATION.md`.
 
 ## Make a distribution
 
@@ -91,6 +92,7 @@ node tests/core/audio.test.js
 scripts/build-opl.sh                          # only the FM synthesizer (build-core.sh runs it)
 node tests/browser/browser.test.js            # needs Chrome or Chromium
 node tests/automation/mcp.test.js             # needs Chrome or Chromium
+node tests/automation/headless.test.js
 ```
 
 ## Use the core from Node

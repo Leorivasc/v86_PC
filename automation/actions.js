@@ -1,6 +1,6 @@
 "use strict";
-// The actions of the automation, on the page that is open in Chrome. The PC runs in real
-// time: a run is not repeatable.
+// The actions of the automation, on a PC: the page that is open in Chrome (page.js, real
+// time) or a PC in Node (headless.js, emulated time).
 
 const fs = require("fs");
 const path = require("path");
@@ -46,9 +46,14 @@ function keyOf(character) {
   throw fail("bad_arguments", "This character cannot be typed: " + JSON.stringify(character));
 }
 
-// options: page (createPage), cwd, confinePaths.
+// options: page (createPage or createHeadlessPage), cwd, confinePaths.
 function createActions({ page, cwd, confinePaths }) {
   const root = fs.realpathSync(cwd);
+  // The page's PC runs by itself. A headless one runs only while we wait for it.
+  const pause = page.sleep ? (ms) => page.sleep(ms) : sleep;
+  const headlessOnly = () => {
+    if (!page.headless) throw fail("headless_only", "Only a headless PC has this action.");
+  };
 
   // The full path of a file argument. Links are followed before the check.
   function resolve(file) {
@@ -65,10 +70,10 @@ function createActions({ page, cwd, confinePaths }) {
   async function tap(code, shift, hold) {
     if (shift) await page.control("key", "ShiftLeft", true);
     await page.control("key", code, true);
-    await sleep(hold);
+    await pause(hold);
     await page.control("key", code, false);
     if (shift) await page.control("key", "ShiftLeft", false);
-    await sleep(hold);
+    await pause(hold);
   }
 
   function confirmed(args, what) {
@@ -96,7 +101,7 @@ function createActions({ page, cwd, confinePaths }) {
     async pause() { await page.control("pause", true); return {}; },
     async resume() { await page.control("pause", false); return {}; },
     async wait(args) {
-      await sleep(number(args.ms, "ms", 0, MAX_WAIT_MS));
+      await pause(number(args.ms, "ms", 0, MAX_WAIT_MS));
       return {};
     },
     // The speed over `ms` of real time.
@@ -105,9 +110,9 @@ function createActions({ page, cwd, confinePaths }) {
       const before = await page.control("state");
       if (!before.running) throw fail("page_error", "The machine is off.");
       const start = Date.now();
-      await sleep(ms);
+      await pause(ms);
       const after = await page.control("state");
-      const wall = Date.now() - start;
+      const wall = Math.max(1, Date.now() - start);
       const a = before.machine, b = after.machine;
       const interrupts = (b.timerInterrupts - a.timerInterrupts) / wall * 1000;
       const round = (value) => Math.round(value * 10) / 10;
@@ -139,8 +144,19 @@ function createActions({ page, cwd, confinePaths }) {
     async ejectFloppy(args) { await page.control("ejectFloppy", drive(args)); return {}; },
     async mountHardDisk(args) {
       const unit = number(args.unit, "unit", 0, 1, 0);
-      await page.control("mountHardDisk", unit, args.id === null ? null : String(args.id));
+      if (args.path !== undefined) {
+        headlessOnly();
+        const file = resolve(args.path);
+        if (!fs.existsSync(file)) throw fail("not_found", "File not found: " + args.path);
+        await page.control("insertHardDisk", unit, file);
+      } else {
+        await page.control("mountHardDisk", unit, args.id === null ? null : String(args.id));
+      }
       return { pending: await running() };
+    },
+    async saveDisk(args) {
+      headlessOnly();
+      return page.control("saveDisk", args.disk, resolve(args.out));
     },
   };
 
@@ -156,7 +172,7 @@ function createActions({ page, cwd, confinePaths }) {
         for (const name of modifiers) await page.control("key", name, true);
         await page.control("key", code, true);
       }
-      if (action === "tap") await sleep(hold);
+      if (action === "tap") await pause(hold);
       if (action !== "press") {
         await page.control("key", code, false);
         for (const name of modifiers) await page.control("key", name, false);
@@ -185,9 +201,9 @@ function createActions({ page, cwd, confinePaths }) {
       if (!mask) throw fail("bad_arguments", "Unknown button: " + args.button);
       for (let i = 0; i < (args.double ? 2 : 1); i++) {
         await page.control("mouse", 0, 0, mask);
-        await sleep(80);
+        await pause(80);
         await page.control("mouse", 0, 0, 0);
-        await sleep(80);
+        await pause(80);
       }
       return {};
     },
@@ -201,6 +217,10 @@ function createActions({ page, cwd, confinePaths }) {
   const debug = {
     async screenText() { return { rows: await page.control("screenText") }; },
     async getRegisters() { return page.control("registers"); },
+    async getStateHash() {
+      headlessOnly();
+      return { hash: await page.control("stateHash") };
+    },
     async readMemory(args) {
       const bytes = await page.control("readMemory", number(args.address, "address", 0, 0xffffffff),
         number(args.length, "length", 1, MAX_READ));

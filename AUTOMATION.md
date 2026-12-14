@@ -1,13 +1,17 @@
 # v86_PC automation
 
-An MCP server that controls the PC in the page that is open in Chrome: you and a program
-(for example an AI tool) use the same PC.
+An MCP server with two modes:
+
+- **Page** (default): controls the PC in the page that is open in Chrome. You and a program
+  (for example an AI tool) use the same PC.
+- **Headless** (`--headless`): a PC in Node, with no browser and no window.
 
 ```text
 automation/mcp_server.js   MCP server over stdio
 automation/actions.js      the actions
 automation/page.js         talks to the page over Chrome's debugging port
-tests/automation/          tests in a headless Chrome (~20 s)
+automation/headless.js     the PC in Node
+tests/automation/          tests: mcp (headless Chrome, ~20 s), headless (Node, ~15 s)
 ```
 
 ## Start
@@ -19,11 +23,28 @@ tests/automation/          tests in a headless Chrome (~20 s)
    it: start a session in this folder and accept the server.
 
 ```text
-node automation/mcp_server.js [--port 9222] [--url TEXT] [--cwd DIR] [--allow-any-path]
+node automation/mcp_server.js [--headless] [--port 9222] [--url TEXT] [--cwd DIR] [--allow-any-path]
 ```
 
 `--url` chooses the tab when more than one has v86_PC. File paths are relative to `--cwd`
 and must stay inside it, unless `--allow-any-path` is given.
+
+## Headless PC
+
+It needs only the built core (`scripts/build-core.sh`). `.mcp.json` registers it as
+`v86-pc-headless`. The actions are the same, with these differences:
+
+- The time of the PC moves only in `wait`, `measure` and while keys or buttons are tapped.
+  `wait` and `measure` count time of the PC, not of your clock. `measure` shows how fast
+  your computer runs it (`ms` in the result is real time).
+- The same calls give the same state: the clock starts on 1994-01-01, and no real time goes
+  in. `debug.getStateHash` compares two runs (RAM and registers).
+- There is no disk library: `mountFloppy` takes a `path` (an image of a floppy size), and
+  `mountHardDisk` takes `{ unit, path }`. D: needs a C:.
+- Disks stay in memory, also over power off. The files do not change.
+  `media.saveDisk { disk: "floppyA" | "floppyB" | "hardDisk" | "hardDisk2", out }` writes a
+  new file; it does not replace one.
+- `power` takes any `mips` (1-1000, default 50) and `memoryMB` (1-512, default 32).
 
 ## Actions
 
@@ -57,5 +78,4 @@ lost. Errors start with a code (`no_chrome`, `no_page`, `old_page`, `needs_confi
 
 ## Not covered (yet)
 
-A PC without a browser that runs the same each time, snapshots, the CD-ROM, the hard-disk
-contents, breakpoints and writing to memory.
+Snapshots, the CD-ROM, the sound, the files in a disk, breakpoints and writing to memory.

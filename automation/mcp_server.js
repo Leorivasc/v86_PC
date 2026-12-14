@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 "use strict";
 // MCP server (stdio, JSON-RPC 2.0, one message per line) for the v86_PC page that is open
-// in Chrome. See AUTOMATION.md.
-// Run: node automation/mcp_server.js [--port 9222] [--url TEXT] [--cwd DIR] [--allow-any-path]
+// in Chrome, or with --headless for a PC in Node. See AUTOMATION.md.
+// Run: node automation/mcp_server.js [--headless] [--port 9222] [--url TEXT] [--cwd DIR] [--allow-any-path]
 
 const path = require("path");
 const readline = require("readline");
 const { createPage } = require("./page.js");
 const { createActions } = require("./actions.js");
+const { createHeadlessPage } = require("./headless.js");
 
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION = "0.1.0";
@@ -40,10 +41,21 @@ const TOOL = {
   },
 };
 
+// The same tool on a headless PC.
+const HEADLESS_TOOL = Object.assign({}, TOOL, {
+  description: "Control a v86_PC emulator (a PC for DOS and Windows) that runs in this server, with no window. " +
+    "{ domain, action, args }. " + Object.entries(ACTIONS).map(([domain, list]) => domain + ": " + list).join(". ") +
+    ". Also: media.mountHardDisk {unit, path}, media.saveDisk {disk: floppyA|floppyB|hardDisk|hardDisk2, out}, " +
+    "debug.getStateHash. Disks come from files (no library) and stay in memory: the files do not change, saveDisk " +
+    "writes a new file. The time of the PC moves only in wait, measure and while keys or buttons are tapped, so " +
+    "call wait after a command. mips and memoryMB of power take any value.",
+});
+
 const protocolError = (code, message) => Object.assign(new Error(message), { code, protocol: true });
 
 function createSession(options) {
-  const page = createPage({ port: options.port || 9222, url: options.url });
+  const tool = options.headless ? HEADLESS_TOOL : TOOL;
+  const page = options.headless ? createHeadlessPage() : createPage({ port: options.port || 9222, url: options.url });
   const actions = createActions({
     page, cwd: options.cwd || process.cwd(), confinePaths: options.confinePaths !== false,
   });
@@ -80,7 +92,7 @@ function createSession(options) {
         };
       }
       case "ping": return {};
-      case "tools/list": return { tools: [TOOL] };
+      case "tools/list": return { tools: [tool] };
       case "tools/call": return callTool(message.params || {});
       default: throw protocolError(-32601, "Unknown method: " + message.method);
     }
@@ -102,13 +114,15 @@ function createSession(options) {
     return run;
   }
 
-  return { receive, dispose: () => page.close() };
+  // drain(): waits for the calls that are still in the queue.
+  return { receive, drain: () => queue, dispose: () => page.close() };
 }
 
 function parseArgs(argv) {
   const options = { confinePaths: true };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--port") options.port = Number(argv[++i]);
+    if (argv[i] === "--headless") options.headless = true;
+    else if (argv[i] === "--port") options.port = Number(argv[++i]);
     else if (argv[i] === "--url") options.url = argv[++i];
     else if (argv[i] === "--cwd") options.cwd = path.resolve(argv[++i]);
     else if (argv[i] === "--allow-any-path") options.confinePaths = false;
@@ -130,7 +144,13 @@ function main() {
     }
     session.receive(message).then((response) => { if (response) send(response); });
   });
-  lines.on("close", () => { session.dispose(); process.exit(0); });
+  // The end of the input: answer what was asked, then stop.
+  lines.on("close", async () => {
+    await session.drain();
+    await new Promise((resolve) => setImmediate(resolve)); // the last answer goes out
+    session.dispose();
+    process.stdout.write("", () => process.exit(0));
+  });
 }
 
 if (require.main === module) main();

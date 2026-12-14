@@ -95,6 +95,12 @@ test("bad input is refused before anything happens", async () => {
   assert.match((await call("artifacts", "captureScreenshot", { out: "/tmp/x.png" })).error, /^path_denied/);
 });
 
+test("the actions of a headless PC are refused on the page", async () => {
+  assert.match((await call("media", "saveDisk", { disk: "floppyA", out: "x.img" })).error, /^headless_only/);
+  assert.match((await call("media", "mountHardDisk", { unit: 0, path: "echo.img" })).error, /^headless_only/);
+  assert.match((await call("debug", "getStateHash")).error, /^headless_only/);
+});
+
 test("without Chrome, or without a tab, the answer says what to do", async () => {
   const free = await new Promise((resolve) => {
     const server = net.createServer().listen(0, "127.0.0.1", () => {

@@ -212,7 +212,7 @@ A patch is a generic fix, goes in its own commit, comes with a test and is liste
 
 The user chooses the priority. Candidates:
 
-1. Automation without a browser, then snapshots in the page.
+1. Snapshots in the page.
 2. The CD-ROM and snapshots in the automation.
 3. Speed: about 30 MIPS on the user's computer. The known limits are in v86: code that
    is written while it runs, and the planar VGA writes in JavaScript.
@@ -495,7 +495,17 @@ also a headless one. See `AUTOMATION.md`.
 - In the user's Chrome (2026-12-14): state, disk lists, screenshot, power on, screen text,
   typing, measure and registers work. Not verified there: mouse, mounting disks; not
   verified: as a server of Claude Code.
-- Next: a headless PC in Node (repeatable, disks from files).
+
+## MCP without a browser (2026-12-14)
+
+`--headless`: `automation/headless.js` runs `V86_PCMachine` in Node and answers the same
+calls as the page, so `actions.js` drives both. Time moves only when a call asks for it,
+with no host clock: the same calls give the same state. Disks come from files and stay in
+memory; `saveDisk` writes a new file. See `AUTOMATION.md`.
+
+The server now answers the calls that wait before it stops at the end of its input.
+
+Not tried: the headless PC with the user's Windows disk, and as a server of Claude Code.
 
 ## Windows for Workgroups on 2026-12-14
 
