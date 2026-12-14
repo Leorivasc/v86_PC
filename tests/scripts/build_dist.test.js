@@ -13,10 +13,11 @@ const root = path.join(__dirname, "../..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "v86-pc-dist-"));
 process.on("exit", () => fs.rmSync(temp, { recursive: true, force: true }));
 
-const CORE = ["v86_pc_core.js", "v86_pc_core.wasm", "seabios.bin", "vgabios.bin"];
+const CORE = ["v86_pc_core.js", "v86_pc_core.wasm", "seabios.bin", "vgabios.bin", "opl3.wasm"];
 const LICENSES = {
   "third_party/v86/LICENSE": "v86.txt",
   "third_party/v86/LICENSE.MIT": "v86-MIT.txt",
+  "third_party/nuked-opl3/LICENSE": "nuked-opl3-LGPL-2.1.txt",
   "third_party/v86/bios/COPYING.LESSER": "seabios-LGPL-3.txt",
 };
 
@@ -77,7 +78,7 @@ function files(dir) {
     ...[...read("emulator_worker.js").matchAll(/"([^"\n]+\.(?:js|wasm|bin))"/g)].map((m) => m[1]),
     ...[...read("js/app/ui.js").matchAll(/new Worker\("([^"]+)"\)/g)].map((m) => m[1]),
   ];
-  assert.equal(refs.length, 27);
+  assert.equal(refs.length, 29);
   for (const ref of refs) {
     assert.doesNotMatch(ref, /^(\/|https?:)/);
     assert.ok(fs.existsSync(path.join(web, ref)), "not in dist/: " + ref);

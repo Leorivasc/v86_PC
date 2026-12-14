@@ -55,8 +55,8 @@ from the repo root.
 | Libraries and sync (13 files) | `for t in tests/library/*.test.js; do node $t \|\| exit 1; done` | seconds |
 | Scripts and key map (4 files) | `for t in build build_dist keymap serve; do node tests/scripts/$t.test.js \|\| exit 1; done` | seconds |
 | Machine in Node (29 tests) | `node tests/core/machine.test.js` | ~20 s |
-| Sound in Node (5 tests) | `node tests/core/audio.test.js` | ~10 s |
-| Page in real Chrome (30 tests) | `node tests/browser/browser.test.js` | ~2 min |
+| Sound in Node (8 tests) | `node tests/core/audio.test.js` | ~10 s |
+| Page in real Chrome (31 tests) | `node tests/browser/browser.test.js` | ~2 min |
 
 - **One test:** `--only=<part of its name>` (machine, sound and browser suites).
 - **Everything:** run the suites above in order; stop at the first failure.

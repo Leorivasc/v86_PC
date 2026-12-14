@@ -20,7 +20,7 @@ set -euo pipefail
 PROJECT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$PROJECT_DIR"
 DIST=${V86_PC_DIST_DIR:-$PROJECT_DIR/dist}
-CORE="v86_pc_core.js v86_pc_core.wasm seabios.bin vgabios.bin"
+CORE="v86_pc_core.js v86_pc_core.wasm seabios.bin vgabios.bin opl3.wasm"
 
 for f in $CORE; do
   [[ -f build/out/$f ]] || { echo "ERROR: build/out/$f is missing: run scripts/build-core.sh first" >&2; exit 1; }
@@ -38,6 +38,7 @@ cp -r web "$DIST/web"
 for f in $CORE; do cp "build/out/$f" "$DIST/build/out/"; done
 cp COPYING NOTICE.md "$DIST/"
 cp third_party/v86/LICENSE "$DIST/licenses/v86.txt"
+cp third_party/nuked-opl3/LICENSE "$DIST/licenses/nuked-opl3-LGPL-2.1.txt"
 cp third_party/v86/LICENSE.MIT "$DIST/licenses/v86-MIT.txt"
 cp third_party/v86/bios/COPYING.LESSER "$DIST/licenses/seabios-LGPL-3.txt"
 cat > "$DIST/index.html" <<'HTML'

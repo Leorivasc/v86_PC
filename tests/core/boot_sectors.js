@@ -86,6 +86,34 @@ function soundBlaster(count) {
   ]);
 }
 
+// Writes one register of the AdLib card (ports 388h and 389h).
+const fm = (register, value) => [0xba, 0x88, 0x03, 0xb0, register, 0xee, 0x42, 0xb0, value, 0xee];
+
+// Plays one note on the first FM channel: block 4, F-number 198h (about 310 Hz), a pure sine
+// (the modulator is silent).
+const fmNote = () => floppy([
+  ...fm(0x20, 0x01), ...fm(0x40, 0x3f), ...fm(0x60, 0xf0), ...fm(0x80, 0x07),
+  ...fm(0x23, 0x21), ...fm(0x43, 0x00), ...fm(0x63, 0xf0), ...fm(0x83, 0x07),
+  ...fm(0xa0, 0x98), ...fm(0xb0, 0x31),
+  ...HALT,
+]);
+
+// The usual way of a game to find the card: start timer 1 and look at the status. Shows "Y"
+// when the status is 00h before and C0h after, else "N".
+function fmDetect() {
+  const status = [0xba, 0x88, 0x03, 0xec, 0x24, 0xe0]; // al = status & E0h
+  return floppy([
+    ...fm(0x04, 0x60), ...fm(0x04, 0x80), ...status, 0x88, 0xc3,   // bl = status before
+    ...fm(0x02, 0xff), ...fm(0x04, 0x21),
+    0xba, 0x88, 0x03, 0xb9, 0xc8, 0x00, 0xec, 0xe2, 0xfd,          // read the status 200 times
+    ...status, 0x88, 0xc7,                                         // bh = status after
+    ...fm(0x04, 0x60), ...fm(0x04, 0x80),
+    0xb0, 0x4e, 0x81, 0xfb, 0x00, 0xc0, 0x75, 0x02, 0xb0, 0x59,    // "Y" if bx = C000h, else "N"
+    0xb4, 0x0e, 0xcd, 0x10,
+    ...HALT,
+  ]);
+}
+
 // Enters 32-bit protected mode and writes two values above 1 MB.
 function protectedMode() {
   const code = (gdtr, entry) => [
@@ -159,4 +187,4 @@ const writeSector = (drive) => floppy([
   ...HALT,
 ]);
 
-module.exports = { FLOPPY_BYTES, floppy, print, echo, speakerTone, soundBlaster, functionKeys, protectedMode, halfWhite, clockDate, timeStamp, mouseBytes, writeSector };
+module.exports = { FLOPPY_BYTES, floppy, print, echo, speakerTone, soundBlaster, fmNote, fmDetect, functionKeys, protectedMode, halfWhite, clockDate, timeStamp, mouseBytes, writeSector };

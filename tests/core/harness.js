@@ -15,6 +15,7 @@ function coreFiles() {
   return {
     coreFactory: require(path.join(OUT, "v86_pc_core.js")),
     wasm: fs.readFileSync(path.join(OUT, "v86_pc_core.wasm")),
+    opl: fs.readFileSync(path.join(OUT, "opl3.wasm")),
     bios: fs.readFileSync(path.join(OUT, "seabios.bin")),
     vgaBios: fs.readFileSync(path.join(OUT, "vgabios.bin")),
   };

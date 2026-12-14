@@ -6,7 +6,7 @@
 /* global importScripts, V86_PCCoreFactory, V86_PCMachine, V86_PCHardDiskLibrary */
 "use strict";
 
-importScripts("../build/out/v86_pc_core.js", "js/core/text_screen.js", "js/core/audio_mix.js",
+importScripts("../build/out/v86_pc_core.js", "js/core/text_screen.js", "js/core/audio_mix.js", "js/core/adlib.js",
   "js/core/pc_machine.js",
   "js/core/hd_library.js");
 
@@ -131,14 +131,15 @@ const commands = {
     await save();
     await stop();
     library = V86_PCHardDiskLibrary.create({ store: V86_PCHardDiskLibrary.indexedStore(database) });
-    const [wasm, bios, vgaBios] = await Promise.all([
+    const [wasm, bios, vgaBios, opl] = await Promise.all([
       fetchBytes("../build/out/v86_pc_core.wasm"),
       fetchBytes("../build/out/seabios.bin"),
       fetchBytes("../build/out/vgabios.bin"),
+      fetchBytes("../build/out/opl3.wasm"),
     ]);
     // The PC clock shows local time, as DOS expects.
     const time = Date.now() - new Date().getTimezoneOffset() * 60000;
-    const options = { coreFactory: V86_PCCoreFactory, wasm, bios, vgaBios, time, mips, memoryMB, adoptBuffers: true,
+    const options = { coreFactory: V86_PCCoreFactory, wasm, bios, vgaBios, opl, time, mips, memoryMB, adoptBuffers: true,
       hostNow: () => performance.now() };
     if (floppies[0]) options.floppyA = floppies[0];
     if (floppies[1]) options.floppyB = floppies[1];

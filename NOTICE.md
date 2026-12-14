@@ -13,6 +13,13 @@ into `third_party/v86/`. Changes made by this project are listed in
 It contains Berkeley SoftFloat (`third_party/v86/lib/softfloat`) and the Zstandard
 decoder (`third_party/v86/lib/zstd`), with their notices in the files.
 
+## Nuked OPL3
+
+The FM synthesizer of the sound card, `third_party/nuked-opl3/`: Nuked OPL3 1.8 by Nuke.YKT,
+<https://github.com/nukeykt/Nuked-OPL3>, commit `267ec68`, unchanged. License: GNU LGPL
+version 2.1 or later (`third_party/nuked-opl3/LICENSE`). `scripts/build-opl.sh` builds it to
+`build/out/opl3.wasm`.
+
 ## SeaBIOS and VGABIOS
 
 `build/out/seabios.bin` and `vgabios.bin` are copies of the files in

@@ -5,7 +5,7 @@ example Windows 3.11. The core is [v86](https://github.com/copy/v86), compiled t
 WebAssembly.
 
 **Status:** a web page runs the PC: screen, keyboard, mouse, floppy, hard disk, CD-ROM,
-disk libraries in the browser, sound and a CRT filter. There is no FM (AdLib) music, no
+disk libraries in the browser, sound (with FM music) and a CRT filter. There are no
 snapshots and no automation yet. Windows 3.1 works; in Windows for Workgroups 3.11 the
 keyboard and the mouse do not respond. See `implementation/NOTES.md`.
 
@@ -42,8 +42,8 @@ Choose a bootable floppy or CD-ROM image and press the play button.
   fullscreen buttons and the mouse button. Click the screen to capture the mouse; `Esc`
   releases it.
 - **Function keys:** move the pointer to the top of the screen (or touch it) for F1 to F12.
-- **Sound:** PC speaker and Sound Blaster 16 digital sound. The button with the loudspeaker
-  mutes it.
+- **Sound:** PC speaker, and Sound Blaster 16 digital sound and FM (AdLib) music. The
+  button with the loudspeaker mutes it.
 - **Speed:** if your computer cannot do the chosen speed, the PC runs fewer instructions
   and its clock stays with real time.
 
@@ -81,6 +81,7 @@ for t in tests/library/*.test.js; do node $t || break; done
 for t in build build_dist keymap serve; do node tests/scripts/$t.test.js || break; done
 node tests/core/machine.test.js               # --only=<part of a name> runs one test
 node tests/core/audio.test.js
+scripts/build-opl.sh                          # only the FM synthesizer (build-core.sh runs it)
 node tests/browser/browser.test.js            # needs Chrome or Chromium
 ```
 

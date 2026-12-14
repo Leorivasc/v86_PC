@@ -72,4 +72,33 @@ test("a Sound Blaster block is played and ends with its interrupt", async () => 
   assert.ok(ms > 180 && ms < 230, "heard " + ms + " ms");
 });
 
+test("a program finds the AdLib card with its timers", async () => {
+  const machine = await boot({ floppyA: sectors.fmDetect() });
+  await waitFor(machine, () => /^[YN]$/m.test(machine.screenText().join("\n")));
+  assert.match(machine.screenText().join("\n"), /^Y$/m);
+});
+
+test("the FM synthesizer plays a note at its frequency", async () => {
+  const machine = await boot({ floppyA: sectors.fmNote() });
+  await waitFor(machine, () => machine.takeAudio() !== null);
+  await machine.stepFrames(6);
+  machine.takeAudio();
+  await machine.stepFrames(60);
+  const { left, right } = machine.takeAudio();
+  assert.ok(Math.abs(cycles(left) - 310) <= 3, "tone: " + cycles(left));
+  assert.ok(loud(left) > RATE / 2, "loud enough: " + loud(left));
+  // The chip gives one side a sample later: not the same numbers, the same tone.
+  assert.ok(Math.abs(cycles(right) - 310) <= 3, "right: " + cycles(right));
+});
+
+test("a machine that restarts stops the FM note", async () => {
+  const machine = await boot({ floppyA: sectors.fmNote() });
+  await waitFor(machine, () => machine.takeAudio() !== null);
+  machine.ejectFloppy(0);
+  machine.reset();
+  machine.takeAudio();
+  await machine.stepFrames(30);
+  assert.equal(machine.takeAudio(), null);
+});
+
 run();

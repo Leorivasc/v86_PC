@@ -206,6 +206,12 @@ test("the sound of the PC reaches the page, and the button mutes it", async (fir
   }
 });
 
+test("the FM music of the PC reaches the page", async (page) => {
+  await choose(page, "floppy", sectors.fmNote());
+  await press(page, "start");
+  await page.waitFor("V86_PCPage.sound.played() > 24000", 30000, "half a second of sound");
+});
+
 test("pause stops the pictures and resume continues", async (page) => {
   await boot(page, sectors.print("x"));
   await click(page, "pause");

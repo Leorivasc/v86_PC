@@ -9,7 +9,7 @@
 #   NODE_DIR  folder with node  (default: the node on the PATH)
 #
 # Output in build/out/: v86_pc_core.js (factory V86_PCCoreFactory), v86_pc_core.wasm,
-# seabios.bin and vgabios.bin.
+# seabios.bin, vgabios.bin and opl3.wasm (scripts/build-opl.sh).
 # It does not modify V86_SRC: it builds a copy of it in build/v86-src/.
 
 set -euo pipefail
@@ -44,5 +44,6 @@ cp bios/seabios.bin bios/vgabios.bin "$STAGE_DIR/"
 # Only now replace the previous core.
 mkdir -p "$OUT_DIR"
 cp "$STAGE_DIR"/{v86_pc_core.js,v86_pc_core.wasm,seabios.bin,vgabios.bin} "$OUT_DIR/"
+"$PROJECT_DIR/scripts/build-opl.sh"
 echo "OK -> $OUT_DIR"
 ls -l "$OUT_DIR"

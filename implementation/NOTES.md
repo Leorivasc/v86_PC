@@ -13,7 +13,7 @@ writes in Spanish).
 - **Phase 1 (the core as a library): done.** `scripts/build-core.sh`,
   `web/js/core/pc_machine.js`, tests in Node.
 - **Phase 2 (the web shell): in progress.** Done: the page, floppy and hard-disk libraries
-  with remote sync, `dist/`, CRT filter, function keys, sound (step 1). Not done:
+  with remote sync, `dist/`, CRT filter, function keys, sound (with FM music). Not done:
   snapshots, screen keyboard, automation and MCP.
 - **Used by the user:** DOS 6.22, a CD-ROM driver, Windows 3.1 and DOOM work. Windows for
   Workgroups 3.11 has no keyboard and mouse inside Windows (open).
@@ -126,7 +126,7 @@ Source: the README at <https://github.com/copy/v86>, read on 2026-12-12. What wa
 | Risk | State after phase 0 |
 |---|---|
 | Speed of old games | v86 runs much faster than a 386. `V86_PCMachine` has a `mips` option that sets the speed (default 50). Not tried with a game. |
-| FM (AdLib) music | **Confirmed: v86 makes no FM sound** (finding 2). |
+| FM (AdLib) music | v86 makes no FM sound (finding 2). **Solved** (2026-12-14): "Sound, step 2". |
 | Node and repeatable runs | **Solved** (finding 3). |
 | Build tools | **Solved:** Clang 18 and Rust 1.98 build v86. |
 | Proprietary software | MS-DOS and Windows 3.11 are Microsoft's. Never commit them, never put them in test fixtures, never download them. The user supplies them in `roms/user/`. |
@@ -209,11 +209,10 @@ A patch is a generic fix, goes in its own commit, comes with a test and is liste
 
 The user chooses the priority. Candidates:
 
-1. **FM (AdLib) music**, sound step 2 (finding 2).
-2. Snapshots in the page, then automation and MCP, as in `pce_MAC` (see `PORTING.md`
+1. Snapshots in the page, then automation and MCP, as in `pce_MAC` (see `PORTING.md`
    there).
-3. Windows for Workgroups 3.11: keyboard and mouse.
-4. Speed: why the user's computer reaches only about 30 MIPS in Windows.
+2. Windows for Workgroups 3.11: keyboard and mouse.
+3. Speed: why the user's computer reaches only about 30 MIPS in Windows.
 
 Open: which system the page starts with (FreeDOS in the site means to publish its
 license and sources); hard disks larger than memory allows (a snapshot and each read
@@ -418,8 +417,22 @@ user changed the line. No change to the program.
   wave) and from the Sound Blaster's digital data, in the time of the PC. The machine asks
   the card for data itself (`feedAudio`), so a program that waits for the end of a sound
   does not wait for ever. The worker sends the samples; `web/js/app/sound.js` plays them.
-- Not done: FM (AdLib) music (step 2); the card's mixer volumes; sound made by toggling
+- Not done: the card's mixer volumes; sound made by toggling
   bit 1 of port 61h while the gate is off (v86 does not report it).
 - Tried by the user (2026-12-14): the sound works. Which programs, and if Sound Blaster
   or only the speaker, was not reported.
 - Not verified: Firefox, Safari.
+
+## Sound, step 2: FM music (2026-12-14)
+
+The user approved the download of Nuked OPL3 (chosen over an own synthesizer for its
+accuracy). The code was read before it was added: it only computes.
+
+- `scripts/build-opl.sh` builds it with clang and Rust's linker (`rust-lld`): no new tool.
+  `core/opl_glue.c` has the three calls; `core/shim/` stands in for the C library headers.
+- `web/js/core/adlib.js` is the card: the registers, the two timers that games use to find
+  it, and the chip. `V86_PCMachine` puts it on ports 388h-38Bh, 220h-223h and 228h-229h,
+  over v86's handlers (no change to v86). A read of the status takes 1 us of the PC's time.
+- After one second of silence the chip rests, so a PC without music costs nothing.
+- The user tried it in their browser (2026-12-14): the Sound Blaster and the FM music work.
+- Not verified: the cost in speed on the user's computer.

@@ -17,6 +17,8 @@
     ? require("./text_screen.js") : root.V86_PCTextScreen;
   const AudioMix = typeof module !== "undefined" && module.exports
     ? require("./audio_mix.js") : root.V86_PCAudioMix;
+  const Adlib = typeof module !== "undefined" && module.exports
+    ? require("./adlib.js") : root.V86_PCAdlib;
 
   const DEFAULT_MIPS = 50;
   const DEFAULT_MEMORY_MB = 32;
@@ -27,6 +29,9 @@
   const HOST_MS_PER_FRAME = 12;
   // The Sound Blaster is asked for more digital sound when less than this waits.
   const DAC_AHEAD_MS = 10;
+  // A read of the FM status takes about this long on the bus of a real PC. Games count
+  // such reads to wait for the card's timer.
+  const FM_READ_MS = 0.001;
   const FLOPPY_SIZES = [163840, 184320, 327680, 368640, 737280, 1228800, 1474560, 2949120];
 
   const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -182,6 +187,7 @@
     }
     const machine = new Machine(emulator, host, [config.hda, config.hdb].map((disk) => disk ? disk.buffer : null));
     machine.hostNow = settings.hostNow || null;
+    if (settings.opl) machine.addAdlib(settings.opl);
     return machine;
   }
 
@@ -217,10 +223,14 @@
     }
 
     watchAudio() {
-      const audio = this.audio = AudioMix.create();
+      let audio = this.audio = AudioMix.create();
       const on = (name, listener) => this.emulator.add_listener(name, listener);
       // What sounded before a change keeps the old setting.
-      const change = (name, apply) => on(name, (value) => { audio.render(this.host.clock.now()); apply(value); });
+      const change = (name, apply) => on(name, (value) => {
+        audio = this.audio; // addAdlib() makes the mixer again
+        audio.render(this.host.clock.now());
+        apply(value);
+      });
       this.dacOn = false;
       change("pcspeaker-enable", () => audio.speakerGate(true));
       change("pcspeaker-disable", () => audio.speakerGate(false));
@@ -228,7 +238,32 @@
       change("dac-tell-sampling-rate", (rate) => audio.dacRate(rate));
       on("dac-enable", () => { this.dacOn = true; });
       on("dac-disable", () => { this.dacOn = false; });
-      on("dac-send-data", ([left, right]) => audio.dacData(left, right));
+      on("dac-send-data", ([left, right]) => this.audio.dacData(left, right));
+    }
+
+    // Puts the FM synthesizer on the ports of the card: v86 has no FM sound.
+    addAdlib(wasm) {
+      const fm = Adlib.create(wasm, AudioMix.SAMPLE_RATE);
+      this.fm = fm;
+      this.audio = AudioMix.create(fm);
+      const io = this.cpu.io, clock = this.host.clock, card = {};
+      const status = () => {
+        clock.idleMs += FM_READ_MS;
+        return fm.status(clock.now());
+      };
+      const address = (bank) => (value) => fm.writeAddress(bank, value);
+      const data = (bank) => (value) => {
+        this.audio.render(clock.now());
+        fm.writeData(bank, value, clock.now());
+      };
+      for (const base of [0x388, 0x220, 0x228]) {
+        io.register_read(base, card, status);
+        io.register_write(base, card, address(0));
+        io.register_write(base + 1, card, data(0));
+        if (base === 0x228) continue; // 228h and 229h are the first bank only
+        io.register_write(base + 2, card, address(1));
+        io.register_write(base + 3, card, data(1));
+      }
     }
 
     // Plays the sound up to now, and takes more from the Sound Blaster. The card raises
@@ -468,6 +503,7 @@
       clock.cpu = null;
       this.emulator.restart();
       this.audio.reset();
+      if (this.fm) this.fm.reset();
       this.dacOn = false;
       clock.cpu = this.cpu;
       clock.last = clock.counter();
