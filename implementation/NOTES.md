@@ -305,6 +305,18 @@ does not build the core. It also copies the licenses of v86 and SeaBIOS, and it 
 delete a folder that is not empty and not an old site. Checked: a real `dist/`, served by
 `python3 -m http.server` from a subfolder, boots a test floppy in Chrome.
 
+**Publishing to GitHub Pages (2026-12-15).** Same strategy as pce_MAC and pce_ST: the
+workflow `.github/workflows/publish-web.yml` runs on a push to `web_publish` (or by hand),
+builds the core, runs the Node suites, runs `build-dist.sh` and deploys `dist/`. `DEPLOY.md`
+has the steps and the one-time Pages settings. Differences from the siblings: the build
+needs Rust, clang, Java, make and wget (no emsdk); the cache holds Closure Compiler and
+Cargo's packages; the library suites run as a glob (`tests/library/*.test.js`) so a new file
+is never forgotten. The browser and page-MCP suites need Chrome and run only locally.
+`tests/scripts/publish_workflow.test.js` checks the workflow's triggers, order and files.
+**Not verified:** a real run on GitHub (the toolchain there: Rust stable, Clang and Java of
+`ubuntu-latest`, Node 22; local is Rust 1.98, Clang 18, Java 21, Node 18), the Pages
+settings, and the site under `/v86_PC/` on `github.io`.
+
 Before the site is public: SeaBIOS is LGPL v3 and the project is GPL v2, so the site
 must say where the source code is.
 

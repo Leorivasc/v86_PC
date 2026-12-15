@@ -1,0 +1,106 @@
+name: Publish web site
+
+# Builds the core (Rust, clang, Java and the vendored v86), runs the Node test suites and
+# publishes dist/ to GitHub Pages. Publishing is deliberate: push (or merge master) into
+# web_publish, or run the workflow by hand.
+#
+# There is no proprietary software here (MS-DOS, Windows and other BIOS files are never in
+# the repository). The site has none either: each visitor brings their own disks.
+
+on:
+  push:
+    branches:
+      - web_publish
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, test and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the publication branch
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y make clang default-jre-headless wget
+
+      - name: Restore Closure Compiler and Cargo's packages from the cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/v86-src/closure-compiler
+            ~/.cargo/registry
+          key: v86-build-${{ runner.os }}-${{ hashFiles('third_party/v86/Cargo.lock', 'third_party/v86/Makefile') }}
+
+      - name: Build the core
+        run: bash scripts/build-core.sh
+
+      - name: Library tests
+        run: |
+          for t in tests/library/*.test.js; do
+            node "$t"
+          done
+
+      - name: Script tests
+        run: |
+          for t in build build_dist keymap serve; do
+            node "tests/scripts/$t.test.js"
+          done
+
+      - name: Machine tests
+        run: node tests/core/machine.test.js
+
+      - name: Run loop tests
+        run: node tests/core/run_loop.test.js
+
+      - name: Sound tests
+        run: node tests/core/audio.test.js
+
+      - name: Automation tests without a browser
+        run: node tests/automation/headless.test.js
+
+      - name: Assemble dist/
+        run: bash scripts/build-dist.sh
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the site artifact
+        id: deployment
+        uses: actions/deploy-pages@v4

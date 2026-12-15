@@ -60,6 +60,7 @@ from the repo root.
 | Page in real Chrome (35 tests) | `node tests/browser/browser.test.js` | ~2 min |
 | MCP server on the page (12 tests) | `node tests/automation/mcp.test.js` | ~20 s |
 | MCP server without a browser (10 tests) | `node tests/automation/headless.test.js` | ~15 s |
+| Publish workflow (7 tests) | `node tests/scripts/publish_workflow.test.js` | seconds |
 
 - **One test:** `--only=<part of its name>` (machine, run loop, sound and browser suites).
 - **Everything:** run the suites above in order; stop at the first failure.
