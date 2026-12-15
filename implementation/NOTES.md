@@ -317,9 +317,17 @@ needs Rust, clang, Java, make and wget (no emsdk); the cache holds Closure Compi
 Cargo's packages; the library suites run as a glob (`tests/library/*.test.js`) so a new file
 is never forgotten. The browser and page-MCP suites need Chrome and run only locally.
 `tests/scripts/publish_workflow.test.js` checks the workflow's triggers, order and files.
-**Not verified:** a real run on GitHub (the toolchain there: Rust stable, Clang and Java of
-`ubuntu-latest`, Node 22; local is Rust 1.98, Clang 18, Java 21, Node 18), the Pages
-settings, and the site under `/v86_PC/` on `github.io`.
+**Verified (2026-12-15):** the first run built and tested everything; the deploy failed only
+because `web_publish` was not allowed in the `github-pages` environment (a repository
+setting, `DEPLOY.md`); after the setting, a rerun of the deploy job published the site at
+`https://leorivasc.github.io/v86_PC/`. The core and `opl3.wasm` are served as
+`application/wasm` and `roms/user/` answers 404. The user checked in the page that the PC
+boots from the MS-DOS 6.22 disk 1 and from a Windows 98 boot floppy (the user's own images).
+The published `.wasm` is not byte for byte the local one: the toolchain versions are not
+pinned (GitHub: Rust stable, its Clang and Java, Node 22; local: Rust 1.98, Clang 18, Java 21,
+Node 18).
+**Not verified:** Firefox and Safari on the site; remote sync from `github.io` (needs CORS
+on the WebDAV server).
 
 Before the site is public: SeaBIOS is LGPL v3 and the project is GPL v2, so the site
 must say where the source code is.
