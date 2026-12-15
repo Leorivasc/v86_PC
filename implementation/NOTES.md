@@ -14,8 +14,10 @@ writes in Spanish).
   `web/js/core/pc_machine.js`, tests in Node.
 - **Phase 2 (the web shell): in progress.** Done: the page, floppy and hard-disk libraries
   with remote sync, `dist/`, CRT filter, function keys, sound (with FM music). Not done:
-  snapshots, screen keyboard, automation without a browser.
-  MCP on the open page: done ("MCP on the page").
+  screen keyboard.
+  Snapshots: done ("Snapshots").
+  MCP on the open page and on a PC without a browser: done ("MCP on the page", "MCP without
+  a browser").
 - **Used by the user:** DOS 6.22, a CD-ROM driver, Windows 3.1, DOOM and Blood work, with
   Sound Blaster and FM sound. The keyboard and the mouse
   work in Windows for Workgroups 3.11 ("Windows for Workgroups on 2026-12-14"). Blood is playable at 320x200 after "Slow motion in games".
@@ -212,14 +214,47 @@ A patch is a generic fix, goes in its own commit, comes with a test and is liste
 
 The user chooses the priority. Candidates:
 
-1. Snapshots in the page.
-2. The CD-ROM and snapshots in the automation.
+1. The CD-ROM and snapshots in the automation.
+2. Snapshot files (export and import).
 3. Speed: about 30 MIPS on the user's computer. The known limits are in v86: code that
    is written while it runs, and the planar VGA writes in JavaScript.
 
 Open: which system the page starts with (FreeDOS in the site means to publish its
-license and sources); hard disks larger than memory allows (a snapshot and each read
-copy the whole disk).
+license and sources); hard disks larger than memory allows (each read copies the whole
+disk).
+
+## Snapshots (2026-12-14)
+
+The toolbar has the order of the sibling projects: run, restart, turn off and sound; then the
+disks; then the view buttons and the panels (snapshots, floppy library, hard disks). Save and
+Load are in the snapshot panel.
+
+One slot in the browser. The user chose that a snapshot keeps the hard disks too: a PC that
+is loaded over a changed disk would damage it.
+
+- `saveState({ disks: false })` leaves the hard disks and the CD out of v86's state (v86
+  would copy the whole disk into it). The floppies are in the state. The sound that v86 does
+  not know (speaker, Sound Blaster, FM registers) goes beside it; without it a game can wait
+  for ever for the card. Notes that were on start again.
+- `hd_library.js` keeps the record and a copy of each disk, made chunk by chunk in one
+  transaction, so the disk is never whole in memory. The copy is not in the list of disks.
+- A load restores the disks while the tab holds their locks, then makes a new machine with
+  the RAM and speed of the snapshot and loads the state.
+- Fixed on the way: after `loadState`, `readHardDisk` gave the disk from before the load,
+  floppies that the state brought were not watched for writes, and the sound of the speaker
+  was lost.
+
+The user tried the snapshot on 2026-12-14 and it works. The user also says that the CRT
+filter works.
+
+Not verified: the time and the space that the copy of a large disk takes, a full browser
+storage, Firefox, Safari. If the core cannot read a snapshot (a newer core), the disks are
+already restored when the load fails.
+
+Open: on the evening of 2026-12-14 the two CRT tests of the page stopped answering in the
+headless Chrome of this computer (Chrome 159), also with the commit before the snapshots
+(3c25b5b). Earlier that day the 34 tests passed. The cause is not known. The other 33 tests
+pass.
 
 ## Libraries as in the sibling projects (2026-12-12)
 

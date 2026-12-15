@@ -5,8 +5,8 @@ example Windows 3.11. The core is [v86](https://github.com/copy/v86), compiled t
 WebAssembly.
 
 **Status:** a web page runs the PC: screen, keyboard, mouse, floppy, hard disk, CD-ROM,
-disk libraries in the browser, sound (with FM music) and a CRT filter. There are no
-snapshots yet. A program can control the page (MCP). Windows 3.1 and Windows for Workgroups 3.11 work. DOS games such as DOOM and Blood run. See `implementation/NOTES.md`.
+disk libraries in the browser, sound (with FM music) and a CRT filter. A snapshot keeps
+the PC and its hard disks. A program can control the page (MCP). Windows 3.1 and Windows for Workgroups 3.11 work. DOS games such as DOOM and Blood run. See `implementation/NOTES.md`.
 
 ## Build
 
@@ -62,6 +62,19 @@ Download what you cannot lose: a browser can delete its data.
 - **A floppy image that is not accepted** must have the exact size of a floppy. Some
   programs add text at the end; keep only the disk:
   `head -c 1474560 bad.img > good.img`.
+
+## Snapshots
+
+The camera button of the toolbar opens the snapshot panel. **Save** keeps the PC as it is and
+**Load** brings it back, also after the page was closed, so Windows does not have to start
+again. There is one snapshot: a new one replaces it.
+
+- The snapshot keeps a copy of the hard disks. **A load puts the disks back to that moment:**
+  files written after the snapshot are lost. The page asks first.
+- The copy takes space in the browser, as much as the used part of the disk.
+- A snapshot with a CD asks for the same CD file before it loads.
+- A snapshot is only in this browser: there is no file to download yet. A newer version of
+  the core may not read it.
 
 ## Control from a program (MCP)
 

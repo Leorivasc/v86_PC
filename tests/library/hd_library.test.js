@@ -11,6 +11,59 @@ const pattern = (size) => Uint8Array.from({ length: size }, (_, i) => (i * 7 + 3
 const create = (store) => Library.create({ store: store || Library.memoryStore(), now: () => 1000 });
 const read = async (library, id) => new Uint8Array(await library.read(id));
 
+async function withSnapshot() {
+  const store = Library.memoryStore(), library = create(store);
+  const disk = await library.add("c.img", pattern(2 * C));
+  await library.setMount(0, disk.id);
+  await library.saveSnapshot({ note: "one" }, [disk.id, null]);
+  return { store, library, disk };
+}
+
+test("a snapshot keeps the disk of that moment, and restore brings it back", async () => {
+  const { library, disk } = await withSnapshot();
+  await library.writeChunks(disk.id, new Uint8Array(2 * C).fill(9), [0, 1]);
+
+  const record = await library.restoreSnapshot();
+
+  assert.equal(record.note, "one");
+  assert.deepEqual(record.disks.map((d) => d && [d.id, d.name, d.size]), [[disk.id, "c.img", 2 * C], null]);
+  assert.deepEqual(await read(library, disk.id), pattern(2 * C));
+});
+
+test("restore also clears what was written where the disk was empty", async () => {
+  const library = create();
+  const disk = await library.createBlank("new.img", 2 * C);
+  await library.saveSnapshot({}, [disk.id, null]);
+  await library.writeChunks(disk.id, new Uint8Array(2 * C).fill(1), [1]);
+  await library.restoreSnapshot();
+  assert.deepEqual(await read(library, disk.id), new Uint8Array(2 * C));
+});
+
+test("the copy of a snapshot is not a disk of the user, and the next snapshot replaces it", async () => {
+  const { store, library, disk } = await withSnapshot();
+  assert.deepEqual((await library.list()).map((e) => e.name), ["c.img"]);
+  assert.equal(store.chunkCount(), 4);
+  await library.saveSnapshot({ note: "two" }, [disk.id, null]);
+  assert.equal(store.chunkCount(), 4);
+  assert.equal((await library.getSnapshot()).note, "two");
+});
+
+test("restore mounts the disks of the snapshot again", async () => {
+  const { library, disk } = await withSnapshot();
+  await library.setMount(0, null);
+  await library.restoreSnapshot();
+  assert.deepEqual(await library.getMounts(), [disk.id, null]);
+});
+
+test("restore changes nothing when a disk of the snapshot was deleted, or there is none", async () => {
+  await assert.rejects(create().restoreSnapshot(), { code: "no_snapshot" });
+  const { library, disk } = await withSnapshot();
+  await library.setMount(0, null);
+  await library.remove(disk.id);
+  await assert.rejects(library.restoreSnapshot(), { code: "not_found" });
+  assert.deepEqual(await library.getMounts(), [null, null]);
+});
+
 test("an added image, also a Blob, is read back byte for byte", async () => {
   const library = create(), bytes = pattern(C * 2 + 512);
   const a = await library.add("c.img", bytes), b = await library.add("d.img", new Blob([bytes]));

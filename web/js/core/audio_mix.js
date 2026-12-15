@@ -66,6 +66,13 @@
         heard = false;
         return sound;
       },
+      // What the machine must keep in a snapshot. Waiting samples are not kept.
+      getState: () => ({ gate, hz, rate }),
+      // Sets the state, and continues at the time `ms` of the next render().
+      setState(state, ms) {
+        ({ gate, hz, rate } = state);
+        rendered = Math.floor(ms * SAMPLE_RATE / 1000);
+      },
       speakerGate(on) { gate = !!on; },
       // Channel 2 of the timer: only mode 3 (square wave) makes a tone.
       speakerTone(mode, reload) { hz = mode === 3 ? TIMER_HZ / (reload || 65536) : 0; },

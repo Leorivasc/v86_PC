@@ -287,6 +287,53 @@ test("a machine without a hard disk has none to read", async () => {
   assert.equal(machine.readHardDisk(), null);
 });
 
+test("a snapshot without disks is small, and leaves the hard disk of the new PC as it is", async () => {
+  const options = () => ({ floppyA: sectors.echo(), hardDisk: new Uint8Array(16 * 1024 * 1024).fill(1) });
+  const first = await boot(options());
+  await first.stepFrames(200);
+  first.sendScancodes([0x23, 0xa3]); // h
+  await first.stepFrames(10);
+  const snapshot = await first.saveState({ disks: false });
+  assert.ok(snapshot.state.byteLength < 16 * 1024 * 1024, "state of " + snapshot.state.byteLength);
+
+  const disk = new Uint8Array(16 * 1024 * 1024).fill(2);
+  const second = await boot({ floppyA: sectors.echo(), hardDisk: disk });
+  await second.loadState(snapshot);
+  await second.stepFrames(5);
+
+  assert.ok(second.screenText().join("\n").includes("h"));
+  assert.equal(second.readHardDisk(0)[1000], 2);
+});
+
+test("after a load the hard disk that is read is the one of the state", async () => {
+  const machine = await boot({ hardDisk: new Uint8Array(4 * 1024 * 1024).fill(7) });
+  await machine.stepFrames(5);
+  const snapshot = await machine.saveState();
+  await machine.loadState(snapshot);
+  machine.hardDiskDevice(0).set(0, new Uint8Array(512).fill(8), () => {});
+  assert.equal(machine.readHardDisk(0)[0], 8);
+});
+
+test("a floppy that a loaded state brings is watched for writes", async () => {
+  const first = await boot({ floppyA: sectors.print("A") });
+  await first.stepFrames(5);
+  const second = await boot({});
+  await second.loadState(await first.saveState());
+  second.drive(0).buffer.set(0, new Uint8Array(512), () => {});
+  assert.ok(second.takeChanges("floppyA"));
+});
+
+test("a snapshot keeps the tone of the speaker", async () => {
+  const first = await boot({ floppyA: sectors.speakerTone() });
+  await first.stepFrames(200);
+  const second = await boot({ floppyA: sectors.speakerTone() });
+  await second.loadState(await first.saveState());
+  second.takeAudio();
+  await second.stepFrames(5);
+  const sound = second.takeAudio();
+  assert.ok(sound && sound.left.some((value) => value !== 0), "the tone sounds");
+});
+
 test("floppies go in and out of a drive", async () => {
   const machine = await boot({});
   assert.equal(machine.readFloppy(0), null);

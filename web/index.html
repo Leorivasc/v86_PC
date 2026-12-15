@@ -50,6 +50,7 @@
                   <span class="tt-icon"><i class="fa-solid fa-expand"></i> display fullscreen</span>
                   <span class="tt-icon"><i class="fa-solid fa-window-maximize"></i> workspace fullscreen</span>
                   <span class="tt-icon"><i class="fa-solid fa-computer-mouse"></i> capture the mouse</span>
+                  <span class="tt-icon"><i class="fa-solid fa-camera-retro"></i> snapshots</span>
                   <span class="tt-icon"><i class="fa-solid fa-hard-drive"></i> floppy library</span>
                   <span class="tt-icon"><i class="fa-solid fa-server"></i> hard disks</span>
                 </div>
@@ -66,6 +67,9 @@
               <button id="pause" class="primaryIconBtn" hidden disabled title="Pause the emulation." aria-label="Pause the emulation."><i class="fa-solid fa-pause"></i></button>
               <button id="reset" class="primaryIconBtn" disabled title="Restart the PC. The disks stay in." aria-label="Restart the PC."><i class="fa-solid fa-rotate-right"></i></button>
               <button id="power" class="primaryIconBtn" disabled title="Turn the PC off. The page keeps the disks." aria-label="Turn the PC off."><i class="fa-solid fa-power-off"></i></button>
+              <button id="btnAudio" class="primaryIconBtn toggle-btn active" title="Sound on: click to mute." aria-label="Sound" aria-pressed="true">
+                <span class="fa-layers fa-fw audio-stack" aria-hidden="true"><i class="fa-solid fa-volume-high audio-on"></i><i class="fa-solid fa-volume-xmark audio-off"></i></span>
+              </button>
             </div>
             <label class="fileBtn fileBtnPrimary" title="Insert a floppy disk image in drive A. It goes into the floppy library.">
               <input type="file" id="floppy" accept=".img,.ima,.flp,.vfd,application/octet-stream" aria-label="Floppy disk image" />
@@ -80,15 +84,13 @@
               <span><i class="fa-solid fa-compact-disc" aria-hidden="true"></i> <b id="cdName" class="fileName" data-empty="CD-ROM">CD-ROM</b></span>
             </label>
             <div class="iconControls iconControlsPrimary">
-              <button id="btnAudio" class="primaryIconBtn toggle-btn active" title="Sound on: click to mute." aria-label="Sound" aria-pressed="true">
-                <span class="fa-layers fa-fw audio-stack" aria-hidden="true"><i class="fa-solid fa-volume-high audio-on"></i><i class="fa-solid fa-volume-xmark audio-off"></i></span>
-              </button>
               <button id="btnCrt" class="primaryIconBtn toggle-btn" title="CRT filter." aria-label="CRT filter" aria-pressed="false">
                 <span class="fa-layers fa-fw crt-stack" aria-hidden="true"><i class="fa-solid fa-tv"></i><i class="fa-solid fa-slash crt-off-mark"></i></span>
               </button>
               <button id="btnFullscreen" class="primaryIconBtn" title="Show the screen in fullscreen." aria-label="Show the screen in fullscreen."><i class="fa-solid fa-expand"></i></button>
               <button id="btnAppFullscreen" class="primaryIconBtn" title="Show the whole page in fullscreen." aria-label="Show the whole page in fullscreen."><i class="fa-solid fa-window-maximize"></i></button>
               <button id="btnMouse" class="primaryIconBtn toggle-btn" disabled title="Capture the mouse for the PC (Esc releases it)." aria-label="Capture the mouse." aria-pressed="false"><i class="fa-solid fa-computer-mouse"></i></button>
+              <button id="btnSnapshots" class="primaryIconBtn toggle-btn" title="Show the snapshot controls." aria-label="Show the snapshot controls." aria-pressed="false"><i class="fa-solid fa-camera-retro"></i></button>
               <button id="btnDiskLibrary" class="primaryIconBtn toggle-btn" title="Show the floppy library." aria-label="Show the floppy library." aria-pressed="false"><i class="fa-solid fa-hard-drive"></i></button>
               <button id="btnHardDisks" class="primaryIconBtn toggle-btn" title="Show the hard disks." aria-label="Show the hard disks." aria-pressed="false"><i class="fa-solid fa-server"></i></button>
             </div>
@@ -346,6 +348,30 @@
           </div>
         </form>
       </dialog>
+      <section id="snapshotPanel" class="snapshotPanel" hidden aria-label="Machine snapshots">
+        <div class="snapshot-titlebar">
+          <i class="fa-solid fa-camera-retro snapshot-title-icon"></i>
+          <span class="snapshot-title-text">Snapshots</span>
+          <span class="snapshot-title-meta">One quick slot</span>
+        </div>
+        <div class="snapshot-toolbar">
+          <label class="snapshot-label">Quick Slot</label>
+          <button type="button" id="btnSnapshotSave" class="snapshot-btn" disabled title="Save a snapshot: the PC and its hard disks as they are now. It replaces the one before." aria-label="Save a snapshot into the quick slot."><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>&nbsp;Save</button>
+          <button type="button" id="btnSnapshotLoad" class="snapshot-btn" disabled title="Load the snapshot: the PC and its hard disks go back to that moment." aria-label="Restore the quick slot."><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>&nbsp;Load</button>
+        </div>
+        <div class="snapshot-body">
+          <div class="snapshot-card">
+            <div class="snapshot-card-label">Quick Slot</div>
+            <div id="snapshotState" class="snapshot-card-value snapshot-slot-state is-empty">Empty</div>
+            <div id="snapshotMeta" class="snapshot-card-meta">No browser snapshot saved yet.</div>
+          </div>
+          <div class="snapshot-card">
+            <div class="snapshot-card-label">Contents</div>
+            <div class="snapshot-card-value">The PC and its disks</div>
+            <div class="snapshot-card-meta">Memory, CPU and chip state, the floppy and a copy of the hard disks. The CD is not included: choose the same file before you load.</div>
+          </div>
+        </div>
+      </section>
       <section id="hardDiskPanel" class="snapshotPanel hardDiskPanel" hidden aria-label="Hard disks">
         <div class="snapshot-titlebar">
           <i class="fa-solid fa-server snapshot-title-icon"></i>

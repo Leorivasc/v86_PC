@@ -516,17 +516,40 @@
       return activity;
     }
 
+    // Runs "action" with the contents of the hard disks and the CD left out of the state:
+    // a state that is saved does not hold them, and a load does not change them.
+    async withoutDisks(action) {
+      const { primary, secondary } = this.cpu.devices.ide;
+      const buffers = [primary, secondary].filter(Boolean)
+        .flatMap((channel) => [channel.master.buffer, channel.slave.buffer]).filter(Boolean);
+      for (const buffer of buffers) {
+        buffer.get_state = () => [buffer.byteLength, new Uint8Array(0)];
+        buffer.set_state = () => {};
+      }
+      try {
+        return await action();
+      } finally {
+        for (const buffer of buffers) { delete buffer.get_state; delete buffer.set_state; }
+      }
+    }
+
     // The state of the machine. Load it into a machine with the same memory and disks.
-    async saveState() {
+    // With disks: false the state does not hold the hard disks and the CD: the machine
+    // that loads it must have them as they were.
+    async saveState({ disks = true } = {}) {
       const { clock } = this.host;
       clock.now();
-      const state = await this.emulator.save_state();
+      const save = () => this.emulator.save_state();
+      const state = await (disks ? save() : this.withoutDisks(save));
       clock.setRate(clock.maxPerMs); // a saved time is read at the full rate
       return {
         state,
         frameCount: this.frameCount,
         instructions: clock.instructions,
         idleMs: clock.idleMs,
+        disks,
+        // v86 does not know the sound of the machine: it goes beside its state.
+        sound: { dacOn: this.dacOn, audio: this.audio.getState(), fm: this.fm ? this.fm.getState() : null },
       };
     }
 
@@ -539,7 +562,17 @@
       clock.last = clock.counter();
       this.frameCount = snapshot.frameCount;
       timers.length = 0;
-      await this.emulator.restore_state(snapshot.state);
+      const restore = () => this.emulator.restore_state(snapshot.state);
+      await (snapshot.disks === false ? this.withoutDisks(restore) : restore());
+      // A full state brings new buffers for the disks.
+      this.hardDisks = this.hardDisks.map((bytes, unit) => bytes && this.hardDiskDevice(unit).buffer);
+      for (const drive of this.cpu.devices.fdc.drives) watch(drive.buffer);
+      this.buttons = 0;
+      const { sound } = snapshot;
+      this.audio.reset();
+      this.audio.setState(sound.audio, clock.now());
+      this.dacOn = sound.dacOn;
+      if (this.fm && sound.fm) this.fm.setState(sound.fm);
     }
 
     // FNV-1a of the RAM and the CPU registers.

@@ -46,6 +46,47 @@ function release(unit) {
   locks[unit] = held[unit] = unsaved[unit] = null;
 }
 
+const openLibrary = (database) =>
+  V86_PCHardDiskLibrary.create({ store: V86_PCHardDiskLibrary.indexedStore(database) });
+// The bytes through a CompressionStream or a DecompressionStream.
+const gzip = async (bytes, stream) => new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer();
+let settings = null; // of the running PC: { mips, memoryMB }
+
+// Makes the machine. prepare() runs when this tab holds the hard disks, before they
+// are read.
+async function boot({ mips, memoryMB, database, floppies, cd, disks }, prepare) {
+  library = openLibrary(database);
+  const [wasm, bios, vgaBios, opl] = await Promise.all([
+    fetchBytes("../build/out/v86_pc_core.wasm"),
+    fetchBytes("../build/out/seabios.bin"),
+    fetchBytes("../build/out/vgabios.bin"),
+    fetchBytes("../build/out/opl3.wasm"),
+  ]);
+  // The PC clock shows local time, as DOS expects.
+  const time = Date.now() - new Date().getTimezoneOffset() * 60000;
+  const options = { coreFactory: V86_PCCoreFactory, wasm, bios, vgaBios, opl, time, mips, memoryMB, adoptBuffers: true,
+    hostNow: () => performance.now() };
+  if (floppies[0]) options.floppyA = floppies[0];
+  if (floppies[1]) options.floppyB = floppies[1];
+  if (cd) options.cdrom = cd;
+  try {
+    for (const unit of [0, 1]) {
+      if (!disks[unit]) continue;
+      await take(unit, disks[unit]);
+      held[unit] = disks[unit];
+    }
+    if (prepare) await prepare();
+    for (const unit of [0, 1]) {
+      if (disks[unit]) options[HARD_DISKS[unit]] = await library.read(disks[unit].id);
+    }
+    machine = await V86_PCMachine.create(options);
+    settings = { mips, memoryMB };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
 // Saves what the PC wrote on the hard disks.
 async function save() {
   if (!machine) return;
@@ -113,31 +154,44 @@ async function stop() {
 const commands = {
   // floppies: [A:, B:] as bytes or null; cd: bytes or null; disks: [C:, D:] as
   // { id, name } of the hard-disk library, or null.
-  async start({ mips, memoryMB, database, floppies, cd, disks }) {
+  async start(args) {
     await save();
     await stop();
-    library = V86_PCHardDiskLibrary.create({ store: V86_PCHardDiskLibrary.indexedStore(database) });
-    const [wasm, bios, vgaBios, opl] = await Promise.all([
-      fetchBytes("../build/out/v86_pc_core.wasm"),
-      fetchBytes("../build/out/seabios.bin"),
-      fetchBytes("../build/out/vgabios.bin"),
-      fetchBytes("../build/out/opl3.wasm"),
-    ]);
-    // The PC clock shows local time, as DOS expects.
-    const time = Date.now() - new Date().getTimezoneOffset() * 60000;
-    const options = { coreFactory: V86_PCCoreFactory, wasm, bios, vgaBios, opl, time, mips, memoryMB, adoptBuffers: true,
-      hostNow: () => performance.now() };
-    if (floppies[0]) options.floppyA = floppies[0];
-    if (floppies[1]) options.floppyB = floppies[1];
-    if (cd) options.cdrom = cd;
+    await boot(args);
+    paused = false;
+    runLoop.start();
+  },
+  // Keeps the PC as it is now: its state, and a copy of its hard disks. floppies: what the
+  // page knows about the drives; cd: { name, size } or null.
+  async saveSnapshot({ database, floppies, cd }) {
+    runLoop.stop(); // the PC must not change while it is copied
     try {
-      for (const unit of [0, 1]) {
-        if (!disks[unit]) continue;
-        await take(unit, disks[unit]);
-        held[unit] = disks[unit];
-        options[HARD_DISKS[unit]] = await library.read(disks[unit].id);
-      }
-      machine = await V86_PCMachine.create(options);
+      await save();
+      const snapshot = await machine.saveState({ disks: false });
+      snapshot.state = await gzip(snapshot.state, new CompressionStream("gzip"));
+      // The machine's part has its own object: it and the library both use "disks".
+      const record = {
+        machine: snapshot, floppies, cd, created: Date.now(), mips: settings.mips, memoryMB: settings.memoryMB,
+      };
+      await library.saveSnapshot(record, [0, 1].map((unit) => (held[unit] ? held[unit].id : null)));
+    } finally {
+      if (!paused) runLoop.start();
+    }
+  },
+  // Starts the PC of the snapshot: args as for start. The hard disks go back first.
+  async loadSnapshot(args) {
+    await save();
+    await stop();
+    const disks = openLibrary(args.database);
+    const record = await disks.getSnapshot();
+    if (!record) throw new Error("There is no snapshot.");
+    const names = record.disks.map((disk) => disk && { id: disk.id, name: disk.name });
+    const state = await gzip(record.machine.state, new DecompressionStream("gzip"));
+    // The disks of the library change only when this tab holds them.
+    await boot(Object.assign({}, args, { disks: names, mips: record.mips, memoryMB: record.memoryMB }),
+      () => disks.restoreSnapshot());
+    try {
+      await machine.loadState(Object.assign({}, record.machine, { state }));
     } catch (error) {
       await stop();
       throw error;
@@ -182,7 +236,7 @@ self.onmessage = (event) => {
   const { id, command, args } = event.data;
   queue = queue.then(async () => {
     try {
-      if (!machine && command !== "start" && command !== "save") throw new Error("The machine is off.");
+      if (!machine && !["start", "save", "loadSnapshot"].includes(command)) throw new Error("The machine is off.");
       self.postMessage({ id, result: await commands[command](args) });
     } catch (error) {
       self.postMessage({ id, error: String(error.message || error) });

@@ -30,6 +30,11 @@
         for (const [index, bytes] of list || []) chunks.get(entry.id).set(index, bytes);
       },
       async remove(id) { entries.delete(id); chunks.delete(id); },
+      // In one step: the entry, with the chunks of "from" and no others.
+      async copy(from, entry) {
+        entries.set(entry.id, Object.assign({}, entry));
+        chunks.set(entry.id, new Map(chunks.get(from)));
+      },
       async eachChunk(id, visit) { for (const [index, bytes] of chunks.get(id) || []) visit(index, bytes); },
       async getState(key) { return state.get(key); },
       async setState(key, value) { state.set(key, value); },
@@ -71,6 +76,17 @@
         tx.objectStore("entries").delete(id);
         tx.objectStore("chunks").delete(range(id));
       }),
+      copy: (from, entry) => run(["entries", "chunks"], "readwrite", (tx) => {
+        const chunks = tx.objectStore("chunks");
+        tx.objectStore("entries").put(entry);
+        chunks.delete(range(entry.id));
+        chunks.openCursor(range(from)).onsuccess = (event) => {
+          const cursor = event.target.result;
+          if (!cursor) return;
+          chunks.put(cursor.value, [entry.id, cursor.key[1]]);
+          cursor.continue();
+        };
+      }),
       eachChunk: (id, visit) => run("chunks", "readonly", (tx) => {
         tx.objectStore("chunks").openCursor(range(id)).onsuccess = (event) => {
           const cursor = event.target.result;
@@ -99,17 +115,17 @@
       return entry;
     }
 
-    // Entries that an import left unfinished are not shown.
+    // Entries that an import left unfinished are not shown, and the copies of the snapshot.
     async function list() {
       const entries = await store.all();
-      return entries.filter((e) => !e.incomplete).map(meta).sort((a, b) => a.name.localeCompare(b.name));
+      return entries.filter((e) => !e.incomplete && !e.snapshot).map(meta).sort((a, b) => a.name.localeCompare(b.name));
     }
 
     // "disk.img" -> "disk (2).img", "disk (3).img", ... until it is free.
     async function freeName(wanted, except) {
       const name = String(wanted || "").trim();
       if (!name) throw fail("bad_name", "A hard disk needs a name.");
-      const taken = new Set((await store.all()).filter((e) => e.id !== except).map((e) => e.name));
+      const taken = new Set((await store.all()).filter((e) => e.id !== except && !e.snapshot).map((e) => e.name));
       const dot = name.lastIndexOf(".");
       const base = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : "";
       let candidate = name;
@@ -220,7 +236,58 @@
       await store.remove(id);
     }
 
-    return { list, add, createBlank, writeChunks, read, blob, rename, remove, getMounts, setMount };
+    // ---- the snapshot: one record, with a copy of the hard disks it needs ----
+
+    // The record, or null.
+    async function getSnapshot() {
+      return (await store.getState("snapshot")) || null;
+    }
+
+    // Keeps "record" and the disks [idInC, idInD] (null = none) as they are now. The
+    // snapshot that was there stays until the new one is complete.
+    async function saveSnapshot(record, ids) {
+      const disks = [], made = [];
+      try {
+        for (const id of ids) {
+          if (!id) { disks.push(null); continue; }
+          const { name, size } = await entryOf(id);
+          const copy = newId();
+          made.push(copy);
+          await store.copy(id, { id: copy, name, size, savedAt: now(), snapshot: true });
+          disks.push({ id, name, size, copy });
+        }
+        await store.setState("snapshot", Object.assign({}, record, { disks }));
+      } catch (error) {
+        for (const id of made) await store.remove(id).catch(() => {});
+        throw error;
+      }
+      for (const entry of await store.all()) {
+        if (entry.snapshot && !made.includes(entry.id)) await store.remove(entry.id);
+      }
+    }
+
+    // Puts the disks of the snapshot back as they were, mounts them and gives the record.
+    async function restoreSnapshot() {
+      const record = await getSnapshot();
+      if (!record) throw fail("no_snapshot", "There is no snapshot.");
+      for (const disk of record.disks) {
+        if (!disk) continue;
+        const entry = await store.get(disk.id);
+        if (!entry || entry.size !== disk.size) {
+          throw fail("not_found", "The hard disk of the snapshot is not in the library: " + disk.name);
+        }
+      }
+      for (const disk of record.disks) {
+        if (disk) await store.copy(disk.copy, Object.assign(await store.get(disk.id), { savedAt: now() }));
+      }
+      await store.setState("mounts", record.disks.map((disk) => (disk ? disk.id : null)));
+      return record;
+    }
+
+    return {
+      list, add, createBlank, writeChunks, read, blob, rename, remove, getMounts, setMount,
+      getSnapshot, saveSnapshot, restoreSnapshot,
+    };
   }
 
   const api = { create, memoryStore, indexedStore, CHUNK_BYTES, MAX_BYTES, DRIVES };

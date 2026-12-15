@@ -234,6 +234,94 @@ test("drive A can be emptied and gets a new floppy while the PC runs", async (pa
   assert.equal(await page.evaluate('V86_PCPage.call("readFloppy", 0).then((b) => b.length)'), sectors.FLOPPY_BYTES);
 });
 
+const enabled = (page, id) => page.waitFor(`!document.getElementById("${id}").disabled`, 30000, id);
+const openSnapshots = (page) => page.evaluate(
+  'if (document.getElementById("snapshotPanel").hidden) document.getElementById("btnSnapshots").click()');
+const saveSnapshot = async (page) => {
+  await openSnapshots(page);
+  await click(page, "btnSnapshotSave");
+  await page.waitFor('document.getElementById("status").textContent.startsWith("Snapshot saved")', 30000, "saved");
+};
+const loadSnapshot = async (page) => {
+  await openSnapshots(page);
+  await enabled(page, "btnSnapshotLoad");
+  await page.evaluate('document.getElementById("status").textContent = ""');
+  await click(page, "btnSnapshotLoad");
+  await page.waitFor('document.getElementById("status").textContent.startsWith("Snapshot loaded")', 30000, "loaded");
+};
+test("the snapshot button opens a panel that tells what the slot holds", async (page) => {
+  const text = (id) => page.evaluate(`document.getElementById("${id}").textContent`);
+  assert.equal(await page.evaluate('document.getElementById("snapshotPanel").hidden'), true);
+  await click(page, "btnSnapshots");
+  assert.equal(await page.evaluate('document.getElementById("snapshotPanel").hidden'), false);
+  assert.equal(await text("snapshotState"), "Empty");
+  await boot(page, sectors.echo());
+  await screenHas(page, "Booting from Floppy");
+  await click(page, "btnSnapshotSave");
+  await page.waitFor('document.getElementById("snapshotState").textContent === "Saved"', 30000, "slot");
+  await click(page, "btnSnapshots");
+  assert.equal(await page.evaluate('document.getElementById("snapshotPanel").hidden'), true);
+});
+
+const type = (page, codes) => page.evaluate(`V86_PCPage.call("key", ${JSON.stringify(codes)})`);
+
+test("a snapshot brings the screen back, also after the page is loaded again", async (first) => {
+  assert.equal(await first.evaluate('document.getElementById("btnSnapshotLoad").disabled'), true);
+  await boot(first, sectors.echo());
+  await screenHas(first, "Booting from Floppy");
+  await first.sleep(300);
+  await type(first, [0x23, 0xa3, 0x17, 0x97]); // h, i
+  await screenHas(first, "hi");
+  await saveSnapshot(first);
+  await type(first, [0x2c, 0xac]); // z
+  await screenHas(first, "hiz");
+  const second = await openPage("test-" + libraries);
+  await loadSnapshot(second);
+  await screenHas(second, "hi");
+  assert.equal(await second.evaluate('V86_PCPage.call("screenText").then((r) => r.join("").includes("hiz"))'), false);
+  await type(second, [0x2d, 0xad]); // x: the PC runs on
+  await screenHas(second, "hix");
+});
+
+test("loading a snapshot puts the hard disk back, after the user agrees", async (page) => {
+  await newDisk(page, 64);
+  await click(page, "start");
+  await page.waitFor('document.getElementById("status").textContent === "Running."', 30000, "running");
+  await saveSnapshot(page); // the disk is empty
+  await click(page, "power");
+  await page.waitFor('document.getElementById("status").textContent === "The PC is off."', 30000, "off");
+  await boot(page, sectors.writeSector(0x80)); // writes to C:
+  await written(page);
+
+  await page.evaluate("window.confirm = () => false");
+  await enabled(page, "btnSnapshotLoad");
+  await click(page, "btnSnapshotLoad");
+  await page.sleep(500);
+  assert.equal((await diskByte(page))[1], 0xaa, "refused: nothing changes");
+
+  await page.evaluate("window.confirm = () => true");
+  await loadSnapshot(page);
+  assert.equal((await diskByte(page))[1], 0);
+});
+
+test("a snapshot with a CD asks for the same CD before it loads", async (page) => {
+  const image = new Uint8Array(64 * 2048);
+  await choose(page, "cdrom", image);
+  await boot(page, sectors.echo());
+  await screenHas(page, "Booting from Floppy");
+  await saveSnapshot(page);
+  await click(page, "power"); // the CD leaves the drive
+  await page.waitFor('document.getElementById("status").textContent === "The PC is off."', 30000, "off");
+  await enabled(page, "btnSnapshotLoad");
+  await click(page, "btnSnapshotLoad");
+  await page.waitFor('document.getElementById("status").textContent === "Put the CD cdrom.img in the drive first."', 30000, "asks");
+  assert.equal(await page.evaluate('document.getElementById("start").hidden'), false, "still off");
+  await choose(page, "cdrom", image);
+  await loadSnapshot(page);
+  await type(page, [0x2d, 0xad]); // x
+  await screenHas(page, "x");
+});
+
 test("a new hard disk has the chosen size and the guest writes reach it", async (page) => {
   await newDisk(page, 64);
   await boot(page, sectors.writeSector(0x80));

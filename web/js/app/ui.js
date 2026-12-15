@@ -110,6 +110,7 @@
 
   const hardDisks = V86_PCHardDiskLibrary.create({ store: V86_PCHardDiskLibrary.indexedStore(named("v86_pc_hd_library")) });
   let loadedDisks = [null, null]; // the hard disks that the running PC holds
+  let snapshot = null;
 
   // ---- running ----
 
@@ -137,11 +138,28 @@
     $("eject").disabled = !drives[0];
     $("savefloppy").disabled = !drives[0];
     $("start").hidden = running;
+    $("btnSnapshotSave").disabled = !running;
+    $("btnSnapshotLoad").disabled = !snapshot;
     $("pause").hidden = !running;
     $("pause").innerHTML = icon(paused ? "play" : "pause");
     $("pause").title = paused ? "Continue the emulation." : "Pause the emulation.";
     $("pause").setAttribute("aria-label", $("pause").title);
     stateListeners.forEach((fn) => fn());
+  }
+
+  // What the worker needs to make the PC.
+  const startArgs = (disks) => ({
+    mips: Number($("mips").value), memoryMB: Number($("memory").value), database: named("v86_pc_hd_library"),
+    floppies: drives.map((d) => (d ? d.bytes : null)), cd: cd && cd.bytes, disks,
+  });
+
+  function nowRunning(disks, text) {
+    loadedDisks = disks.map((d) => d && d.id);
+    running = true;
+    paused = false;
+    enable();
+    status(text);
+    canvas.focus();
   }
 
   async function start() {
@@ -151,16 +169,8 @@
       const entry = list.find((e) => e.id === id);
       return entry ? { id: entry.id, name: entry.name } : null;
     });
-    await call("start", {
-      mips: Number($("mips").value), memoryMB: Number($("memory").value), database: named("v86_pc_hd_library"),
-      floppies: drives.map((d) => (d ? d.bytes : null)), cd: cd && cd.bytes, disks,
-    });
-    loadedDisks = disks.map((d) => d && d.id);
-    running = true;
-    paused = false;
-    enable();
-    status("Running.");
-    canvas.focus();
+    await call("start", startArgs(disks));
+    nowRunning(disks, "Running.");
   }
 
   async function powerOff() {
@@ -198,6 +208,74 @@
   $("pause").addEventListener("click", () => setPaused(!paused).catch(report));
   $("reset").addEventListener("click", () => act(reset));
   $("power").addEventListener("click", () => act(powerOff));
+
+  // ---- the snapshot ----
+
+  function showSlot(record) {
+    snapshot = record || null;
+    const state = $("snapshotState");
+    state.textContent = snapshot ? "Saved" : "Empty";
+    state.classList.toggle("is-ready", !!snapshot);
+    state.classList.toggle("is-empty", !snapshot);
+    $("snapshotMeta").textContent = snapshot
+      ? [new Date(snapshot.created).toLocaleString(), ...snapshot.disks.filter(Boolean).map((disk) => disk.name)].join(", ")
+      : "No browser snapshot saved yet.";
+    enable();
+  }
+
+  async function saveSnapshot() {
+    if (!running) return;
+    status("Saving the snapshot...");
+    for (const slot of [0, 1]) if (drives[slot]) await keepFloppy(slot);
+    await call("saveSnapshot", {
+      database: named("v86_pc_hd_library"),
+      floppies: drives.map((d, slot) => d && { id: mountedIds[slot], name: d.name }),
+      cd: cd && { name: cd.name, size: cd.bytes.length },
+    });
+    showSlot(await hardDisks.getSnapshot());
+    status("Snapshot saved.");
+    canvas.focus();
+  }
+
+  // The floppies of the snapshot go back into their drives. Their contents come with the
+  // state: the library gets them when the PC writes on them.
+  async function mountSnapshotFloppies(record) {
+    for (const slot of [0, 1]) {
+      const wanted = record.floppies[slot];
+      if (wanted && floppies.listAllFiles().some((f) => f.id === wanted.id)) await floppies.mountFile(wanted.id, slot);
+      else if (mountedIds[slot]) await floppies.unmountFile(mountedIds[slot]);
+    }
+  }
+
+  async function loadSnapshot() {
+    const record = await hardDisks.getSnapshot();
+    if (!record) return;
+    if (record.cd && !(cd && cd.name === record.cd.name && cd.bytes.length === record.cd.size)) {
+      throw new Error("Put the CD " + record.cd.name + " in the drive first.");
+    }
+    const names = record.disks.filter(Boolean).map((disk) => disk.name);
+    if (names.length && !window.confirm("Load the snapshot of " + new Date(record.created).toLocaleString() + "?\n\n" +
+      "The hard disk goes back to that moment (" + names.join(", ") + "). What was written on it after that is lost.")) return;
+    status("Loading the snapshot...");
+    if (running) await powerOffKeepingCd();
+    if (!record.cd) cd = null;
+    await mountSnapshotFloppies(record);
+    $("mips").value = String(record.mips);
+    $("memory").value = String(record.memoryMB);
+    const disks = record.disks.map((disk) => disk && { id: disk.id, name: disk.name });
+    await call("loadSnapshot", startArgs(disks));
+    // A floppy that left the library is still in the drive of the PC.
+    for (const slot of [0, 1]) {
+      const wanted = record.floppies[slot];
+      if (wanted && !drives[slot]) drives[slot] = { bytes: await call("readFloppy", slot), name: wanted.name };
+    }
+    showNames();
+    nowRunning(disks, "Snapshot loaded.");
+    hardDiskUI.refresh();
+  }
+
+  $("btnSnapshotSave").addEventListener("click", () => act(saveSnapshot));
+  $("btnSnapshotLoad").addEventListener("click", () => { sound.resume(); act(loadSnapshot); });
 
   // ---- sound ----
 
@@ -339,7 +417,7 @@
   const viewport = document.querySelector(".screenViewport");
   const layout = document.querySelector(".layout");
   const splitter = $("layoutSplitter");
-  const libraryPanel = $("diskLibraryPanel"), hardDiskPanel = $("hardDiskPanel");
+  const libraryPanel = $("diskLibraryPanel"), hardDiskPanel = $("hardDiskPanel"), snapshotPanel = $("snapshotPanel");
   const SHAPE = 4 / 3; // a PC screen has this shape in every mode
 
   const readPref = (name) => { try { return localStorage.getItem("v86_pc_" + name); } catch (e) { return null; } };
@@ -519,6 +597,11 @@
     if (visible) hardDiskUI.refresh();
   }
   $("btnHardDisks").addEventListener("click", () => showHardDisks(hardDiskPanel.hidden));
+  function showSnapshots(visible) {
+    if (visible && layout.dataset.layoutScheme !== "work") applyScheme("work", true);
+    setPanel(snapshotPanel, $("btnSnapshots"), "the snapshot controls", visible);
+  }
+  $("btnSnapshots").addEventListener("click", () => showSnapshots(snapshotPanel.hidden));
 
   showSound();
   showCrt();
@@ -529,9 +612,11 @@
 
   applyScheme(SCHEMES.includes(readPref("layout_scheme")) ? readPref("layout_scheme") : "work", false);
   showHardDisks(false);
+  showSnapshots(false);
   enable();
   // The floppies of the last session go back into their drives.
   act(() => floppies.init().then(() => floppies.restoreMounts()));
+  act(async () => showSlot(await hardDisks.getSnapshot()));
 
   // For the tests: one pixel of the CRT picture; x and y are parts of its size.
   function crtPixel(x, y) {

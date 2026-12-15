@@ -15,6 +15,14 @@
     let control = 0;         // register 4: which timers run and which are masked
     let flags = 0;           // the status bits of the timers
     let active = false, silent = 0;
+    const registers = new Map(); // what the chip got, to set it again after a load
+
+    function writeChip(register, value) {
+      registers.set(register, value);
+      chip.opl_write(register, value);
+      active = true;
+      silent = 0;
+    }
 
     function update(ms) {
       timers.forEach((timer, i) => {
@@ -41,6 +49,7 @@
       timers[0].load = timers[1].load = 0;
       control = flags = 0;
       active = false;
+      registers.clear();
     }
     reset();
 
@@ -54,10 +63,22 @@
         else if (!bank && register === 3) timers[1].load = value;
         else if (!bank && register === 4) writeControl(value, ms);
         else {
-          chip.opl_write(bank * 0x100 + register, value);
-          active = true;
-          silent = 0;
+          writeChip(bank * 0x100 + register, value);
         }
+      },
+      getState: () => ({
+        address: address.slice(), timers: timers.map((timer) => Object.assign({}, timer)), control, flags,
+        registers: Array.from(registers),
+      }),
+      // A note that was on starts again.
+      setState(state) {
+        reset();
+        // The OPL3 mode first: it changes what the other registers mean.
+        for (const [register, value] of state.registers) if (register === 0x105) writeChip(register, value);
+        for (const [register, value] of state.registers) if (register !== 0x105) writeChip(register, value);
+        address.splice(0, 2, ...state.address);
+        state.timers.forEach((timer, i) => Object.assign(timers[i], timer));
+        ({ control, flags } = state);
       },
       status(ms) {
         update(ms);
