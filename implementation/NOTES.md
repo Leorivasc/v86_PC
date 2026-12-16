@@ -320,6 +320,19 @@ settings, and the site under `/v86_PC/` on `github.io`.
 Before the site is public: SeaBIOS is LGPL v3 and the project is GPL v2, so the site
 must say where the source code is.
 
+## Shell scripts with CRLF in a Windows checkout (2026-12-16)
+
+The user ran `scripts/build-core.sh` from WSL on the Windows checkout: "/bin/bash^M: bad
+interpreter". Git for Windows has `core.autocrlf=true`, so the checkout wrote the `.sh` files
+with CRLF (the repository has LF). `.gitattributes` now has `*.sh text eol=lf`, as `pce_ST`
+and `pce_MAC` have. Test: `tests/scripts/build.test.js`, "the shell scripts of the checkout
+have LF line ends" (it failed before the change). An old checkout gets LF only when Git
+writes the files again (delete them, then `git checkout -- scripts/`).
+
+Found at the same time, not changed: `tests/scripts/build_dist.test.js` fails on Windows
+(also before this change). It compares paths with `\` against paths with `/`. On Linux it
+passes.
+
 ## Tests by the user
 
 - 2026-12-12: a Windows 98 boot floppy in drive A and a DOOM ISO in the CD-ROM drive:
