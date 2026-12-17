@@ -21,6 +21,21 @@ scripts/build-core.sh                         # about 1 minute -> build/out/
 The first build downloads Closure Compiler from Maven (v86's Makefile does it).
 `NODE_DIR=/path/to/node/bin` chooses another Node.
 
+**On Windows**, use WSL (tested with Ubuntu 26.04, Rust 1.100, Node 22): do the same
+steps inside Ubuntu and work on the repository through `/mnt/c/...`. Git Bash is not
+enough (no `make`, `clang` or Rust for Linux). Install Rust with rustup inside WSL, not
+on Windows: `build-core.sh` looks for `cargo` and `rustc` on WSL's `PATH`. `.gitattributes`
+keeps the shell scripts with LF endings when Git converts the checkout to CRLF.
+
+```bash
+sudo apt install make clang default-jre-headless wget
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source ~/.cargo/env
+rustup target add wasm32-unknown-unknown
+cd /mnt/c/Users/<you>/GIT/v86_PC
+scripts/build-core.sh                         # about 1 minute on a Windows drive
+```
+
 ## Run the page
 
 ```bash

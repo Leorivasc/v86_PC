@@ -219,6 +219,10 @@ The user chooses the priority. Candidates:
 3. Speed: about 30 MIPS on the user's computer. The known limits are in v86: code that
    is written while it runs, and the planar VGA writes in JavaScript.
 
+`COMPATIBILITY.md` (2026-12-17) lists what v86 changes for DOS, Windows 3.x, 9x and NT
+(memory, `cpuid_level`, ACPI, workarounds in the core, drivers in the guest) and more
+candidates (machine profiles, memory, VGA memory, absolute mouse).
+
 Open: which system the page starts with (FreeDOS in the site means to publish its
 license and sources); hard disks larger than memory allows (each read copies the whole
 disk).
@@ -368,6 +372,22 @@ passes.
 | Node (from emsdk) | 24.19.0 | `export PATH="$HOME/emsdk/node/24.19.0_64bit/bin:$PATH"` |
 | Node (system) | 18.19.1 | Used by the sibling projects. |
 | make | 4.3 | |
+
+### Windows with WSL (checked 2026-12-16, Ubuntu 26.04)
+
+The second development machine runs Windows; the builds run in WSL on the checkout in
+`/mnt/c/...`. On the first build, `build-core.sh` stopped at "cargo is not installed":
+Rust, Clang and Java were missing in WSL. After the install (README, "On Windows") the
+core built in about 50 s, and the library, scripts, machine, run loop and sound suites
+passed in WSL. The browser and MCP suites were not run there.
+
+| Tool | Version |
+|---|---|
+| Clang | 21.1.8 |
+| Java | OpenJDK 25.0.5.1 |
+| Rust | 1.100.1 (rustup, in `~/.cargo`), with `wasm32-unknown-unknown` |
+| Node | 22.22.1 |
+| make | 4.4.1 |
 
 ## Rules taken from the sibling projects
 
