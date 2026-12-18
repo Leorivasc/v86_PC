@@ -57,6 +57,20 @@ License: SIL Open Font License 1.1.
 MS-DOS, Windows and other proprietary software are **not** included. Users supply their
 own (`roms/user/`, ignored by git).
 
+## p5.js
+
+`web/vendor/p5/p5.js`, used by the experimental Neon Deck page (`web/deck.html`):
+p5.js v1.4.1, <https://p5js.org>, by the Processing Foundation and contributors.
+License: GNU LGPL v2.1 (some included parts are under the MIT license; see the notices
+in the file).
+
+## Neon Deck
+
+`web/vendor/neon-deck/neon-deck.js`, the panel framework of `web/deck.html`: the Neon
+Deck bundle of `neon-deck-starter` (commit `5360274`), by Leo Rivas. The deck page itself
+(`web/deck.html`, `web/js/deck/`) is based on the Neon Deck page of pce_ST (GPL v2, by Leo
+Rivas), which comes from jsA8E and pce_MAC by the same author.
+
 ## Project code
 
 `web/`, `automation/`, `scripts/` and `tests/` are this project's code, under GPL v2. Project

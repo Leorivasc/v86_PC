@@ -63,6 +63,11 @@ Choose a bootable floppy or CD-ROM image and press the play button.
 
 Download what you cannot lose: a browser can delete its data.
 
+**Neon Deck page (experimental):** `http://127.0.0.1:8080/web/deck.html` shows the same PC
+with movable panels on a canvas: the screen with F1 to F12, a PC keyboard on the screen,
+the floppy library, hard disks, the snapshot, remote sync, a data feed and telemetry. It
+uses the same libraries and settings as the main page. See `implementation/NEON_DECK.md`.
+
 ## Set up the software in the PC
 
 - **Sound Blaster:** port 220, IRQ 5, DMA 1 and 5. For DOS programs that read the
@@ -119,6 +124,7 @@ node tests/core/run_loop.test.js
 node tests/core/audio.test.js
 scripts/build-opl.sh                          # only the FM synthesizer (build-core.sh runs it)
 node tests/browser/browser.test.js            # needs Chrome or Chromium
+node tests/browser/deck.test.js               # the Neon Deck page; needs Chrome or Chromium
 node tests/automation/mcp.test.js             # needs Chrome or Chromium
 node tests/automation/headless.test.js
 ```

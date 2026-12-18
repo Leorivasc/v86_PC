@@ -14,7 +14,7 @@ writes in Spanish).
   `web/js/core/pc_machine.js`, tests in Node.
 - **Phase 2 (the web shell): in progress.** Done: the page, floppy and hard-disk libraries
   with remote sync, `dist/`, CRT filter, function keys, sound (with FM music). Not done:
-  screen keyboard.
+  a screen keyboard on `index.html` (the Neon Deck page has one, "Neon Deck page").
   Snapshots: done ("Snapshots").
   MCP on the open page and on a PC without a browser: done ("MCP on the page", "MCP without
   a browser").
@@ -597,3 +597,44 @@ second, the time of the PC 100 %.
 The hang of 2026-12-13 (no keyboard or mouse) did not happen. The cause of the change is
 not known: the program changed (timer slice, clock) and the disk may have changed too
 (before, the network driver loaded as far as a login box). Not tried: clicks, long use.
+
+## Neon Deck page (2026-12-18)
+
+The user asked for the Neon Deck page of the sibling projects here. Port from pce_ST's
+`web/deck.html` and `web/js/deck/`, changed for the PC. Details, files and the rules it
+copies from `ui.js`: `implementation/NEON_DECK.md`.
+
+Decisions of the user (2026-12-18):
+
+- **A PC keyboard on the deck** (new code with tests): 101 keys without Print Screen and
+  Pause, which `keymap.js` does not send. `index.html` stays without a screen keyboard.
+- **Port first, fix the layout later.** The layout problems that are pending in pce_ST,
+  pce_MAC and A8E are here too (EMULATION: TELEMETRY covers part of MEDIA; short windows:
+  low-row panels below the canvas, SNAPSHOTS over the keypad of the deck keyboard). They
+  are to be fixed in the four projects together.
+
+What is different from the sibling decks:
+
+- `deck_machine.js` talks to `emulator_worker.js` itself (there is no app proxy): the
+  same commands and events as `ui.js`. The PC does not start by itself (START).
+- Screen: a 2D canvas with the worker's picture and the CRT canvas over it, in a 4:3
+  frame (`#deckScreenFrame`). F1-F12 in the screen footer.
+- MACHINE: START / POWER OFF, PAUSE, RESTART, AUDIO, CRT, MOUSE, FULLSCREEN, and memory and
+  speed for the next start. No ROM, no joystick, no turbo.
+- MEDIA: A:, B: and the CD-ROM drive. HARD DISKS: 64-1024 MB, empty (the worker writes
+  the disks; a change on a running PC waits for a restart). SNAPSHOTS: the one slot of
+  `index.html` (SAVE, LOAD).
+- TELEMETRY: SPEED % (the PC's time against the real time), MIPS, pictures, IRQ 0 rate,
+  and the BIOS data area (conventional memory, video mode, columns and rows, floppy
+  drives, hard disks, shift and lock keys).
+
+Bug found by the deck tests, fixed before the commit: the screen stops its mouse events
+(so that p5 does not see them), so a `mouseup` listener on `window` never saw the button
+go up and the PC kept the button down. The window now listens in the capture phase. The
+sibling decks are not affected: they listen for `mouseup` on the screen itself.
+
+Tests: `tests/library/deck_logic.test.js` (34), `tests/browser/deck.test.js` (29, one with
+WebGL2 in software).
+
+Not verified: Firefox and Safari, a HiDPI screen, the CRT filter on a real GPU, sound on
+the deck, a real WebDAV server from the deck, DOS and Windows programs on the deck.
