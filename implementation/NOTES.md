@@ -638,3 +638,32 @@ WebGL2 in software).
 
 Not verified: Firefox and Safari, a HiDPI screen, the CRT filter on a real GPU, sound on
 the deck, a real WebDAV server from the deck, DOS and Windows programs on the deck.
+
+## Neon Deck layout in short and narrow windows (2026-12-18)
+
+The layout item that was pending in the four projects (see "Neon Deck page" above).
+
+- **Problem:** at the old minimum canvas (1100 x 700) there is not enough room for every
+  panel at its minimum size: the side column needs 850 px in EMULATION (MACHINE 200,
+  MEDIA 250, TELEMETRY 340), the STORAGE low row needs 620 px (library 320, hard disks
+  290). In EMULATION, TELEMETRY covered part of MEDIA; in a short window the low row was
+  below the canvas and SNAPSHOTS covered the keypad of the deck keyboard. `deck.html`
+  had `overflow: hidden`, so the parts of the canvas outside the window could not be
+  reached.
+- **Decision (user):** the canvas grows, and the page scrolls in a smaller window. No
+  overlap, and every panel keeps its minimum size.
+- **Fix:** the same as in pce_ST (its finding 45). `deck_logic.MIN_CANVAS` (1140 x 850)
+  is the minimum canvas of Neon Deck. `defaultPanels` has one rule for each column: the
+  side column stacks MACHINE, MEDIA and the panel under it; the low row is at least
+  220 px high and stays inside the canvas; SNAPSHOTS is always under PANELS. The screen
+  follows the window height. `deck.html` has no `overflow` rule now, and the canvas
+  margins are 44 px.
+- **Tests first:** `tests/library/deck_logic.test.js` (36): every panel inside the canvas
+  at its minimum size, no overlap between the visible panels, in 10 window sizes; the
+  side column; SNAPSHOTS; EMULATION; the minimum canvas. It passes.
+  `tests/browser/deck.test.js` has the new test "a window smaller than the canvas scrolls
+  to every panel ..." (from pce_ST, where it failed before the fix).
+- **Not verified here:** the browser tests did not run: there is no `build/out/` and Rust
+  (`cargo`) is not installed in WSL on this machine, so `scripts/build-core.sh` stops.
+- **Not changed:** a layout saved by Neon Deck before this fix keeps its old rectangles;
+  choose a preset again to get the new ones.

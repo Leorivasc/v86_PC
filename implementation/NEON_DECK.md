@@ -75,9 +75,18 @@ the session; `?library=<name>` gives the page its own libraries, as on `index.ht
   `index.html`. The deck's own key: `v86_pc_deck_layout_preset`.
 - **Presets.** EMULATION (screen, machine, media, telemetry), WORK (adds the floppy
   library, the data feed and the snapshot), STORAGE (floppy library, hard disks, remote
-  sync). The PANELS panel switches them and opens single panels (also KEYBOARD). In a
-  canvas under 780 px high, SNAPSHOTS goes to the right end of the low row and the WORK
-  library is narrower.
+  sync). The PANELS panel switches them and opens single panels (also KEYBOARD).
+- **Layout.** Three columns. The left one: the Neon Deck tools, PANELS, SNAPSHOTS. The
+  middle one: the screen and the low row under it. The side one: MACHINE, MEDIA and one
+  panel under them (data feed, telemetry, remote sync). The panels of a column do not
+  overlap and stay inside the canvas, also the panels that a preset hides (PANELS opens
+  them in their preset rectangles). MEDIA gets shorter, to its minimum, to give TELEMETRY
+  its 340 px. The canvas is never smaller than `deck_logic.MIN_CANVAS` (1140 x 850), the size
+  that holds every panel of every preset at its minimum size. In a smaller window the
+  page scrolls: `deck.html` has no `overflow: hidden`, and the canvas margins are 44 px
+  (as in the layout), so a vertical scroll bar does not cause a horizontal one. The
+  screen follows the window height, so it stays in view; in EMULATION the low-row panels
+  open over the bottom of the screen.
 - **Drops.** On the screen: an `.iso` file goes into the CD drive; another file goes into
   the first empty floppy drive, else A:. On the floppy library: added to the open folder
   (only files of a floppy size). On the hard disks: added as a hard-disk image. Other
@@ -91,8 +100,8 @@ the session; `?library=<name>` gives the page its own libraries, as on `index.ht
 
 ## Tests
 
-- `tests/library/deck_logic.test.js` (34 tests): the pure logic in Node.
-- `tests/browser/deck.test.js` (29 tests): the page in headless Chrome, with the boot
+- `tests/library/deck_logic.test.js` (36 tests): the pure logic in Node.
+- `tests/browser/deck.test.js` (30 tests): the page in headless Chrome, with the boot
   sectors of `tests/core/boot_sectors.js`. One test (the CRT filter) runs in a second
   Chrome with WebGL2 in software.
 
@@ -105,9 +114,6 @@ the session; `?library=<name>` gives the page its own libraries, as on `index.ht
 
 ## Open items and not verified
 
-- **Layout (pending in all four projects):** in EMULATION, TELEMETRY covers part of MEDIA;
-  in a short window panels of the low row are below the canvas, and SNAPSHOTS covers the
-  keypad of the deck keyboard. See "Neon Deck" in `NOTES.md`.
 - **Legal review:** p5.js v1.4.1 is LGPL-2.1 (its bundle also has MIT parts);
   `neon-deck-starter` has no license file. Decide before a release. `scripts/build-dist.sh`
   copies `web/`, so the deck and both vendored files go to the published site.
