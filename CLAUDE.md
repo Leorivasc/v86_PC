@@ -58,7 +58,7 @@ from the repo root.
 | Run loop in Node (5 tests) | `node tests/core/run_loop.test.js` | ~1 s |
 | Sound in Node (8 tests) | `node tests/core/audio.test.js` | ~10 s |
 | Page in real Chrome (35 tests) | `node tests/browser/browser.test.js` | ~2 min |
-| Neon Deck page in real Chrome (29 tests) | `node tests/browser/deck.test.js` | ~1 min |
+| Neon Deck page in real Chrome (31 tests) | `node tests/browser/deck.test.js` | ~1 min |
 | MCP server on the page (12 tests) | `node tests/automation/mcp.test.js` | ~20 s |
 | MCP server without a browser (10 tests) | `node tests/automation/headless.test.js` | ~15 s |
 | Publish workflow (7 tests) | `node tests/scripts/publish_workflow.test.js` | seconds |
