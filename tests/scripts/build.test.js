@@ -28,6 +28,17 @@ function wrap(library) {
   console.log("ok - the factory gives the library the clock of its host");
 }
 
+// bash rejects a script with CRLF line ends ("/bin/bash^M: bad interpreter"). A Windows
+// checkout with core.autocrlf=true writes CRLF unless .gitattributes asks for LF.
+{
+  const scripts = execFileSync("git", ["ls-files", "*.sh"], { cwd: root, encoding: "utf8" })
+    .split("\n").filter((name) => name && !name.startsWith("third_party/"));
+  assert.ok(scripts.includes("scripts/build-core.sh"));
+  const withCR = scripts.filter((name) => fs.readFileSync(path.join(root, name)).includes(13));
+  assert.deepEqual(withCR, []);
+  console.log("ok - the shell scripts of the checkout have LF line ends");
+}
+
 // A source folder that is not v86 stops the build with a clear message.
 {
   const result = spawnSync("bash", [path.join(root, "scripts/build-core.sh")],

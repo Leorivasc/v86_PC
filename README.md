@@ -21,6 +21,21 @@ scripts/build-core.sh                         # about 1 minute -> build/out/
 The first build downloads Closure Compiler from Maven (v86's Makefile does it).
 `NODE_DIR=/path/to/node/bin` chooses another Node.
 
+**On Windows**, use WSL (tested with Ubuntu 26.04, Rust 1.100, Node 22): do the same
+steps inside Ubuntu and work on the repository through `/mnt/c/...`. Git Bash is not
+enough (no `make`, `clang` or Rust for Linux). Install Rust with rustup inside WSL, not
+on Windows: `build-core.sh` looks for `cargo` and `rustc` on WSL's `PATH`. `.gitattributes`
+keeps the shell scripts with LF endings when Git converts the checkout to CRLF.
+
+```bash
+sudo apt install make clang default-jre-headless wget
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source ~/.cargo/env
+rustup target add wasm32-unknown-unknown
+cd /mnt/c/Users/<you>/GIT/v86_PC
+scripts/build-core.sh                         # about 1 minute on a Windows drive
+```
+
 ## Run the page
 
 ```bash
@@ -47,6 +62,11 @@ Choose a bootable floppy or CD-ROM image and press the play button.
   it, the PC runs fewer instructions, and its clock and timers stay with real time.
 
 Download what you cannot lose: a browser can delete its data.
+
+**Neon Deck page (experimental):** `http://127.0.0.1:8080/web/deck.html` shows the same PC
+with movable panels on a canvas: the screen with F1 to F12, a PC keyboard on the screen,
+the floppy library, hard disks, the snapshot, remote sync, a data feed and telemetry. It
+uses the same libraries and settings as the main page. See `implementation/NEON_DECK.md`.
 
 ## Set up the software in the PC
 
@@ -104,6 +124,7 @@ node tests/core/run_loop.test.js
 node tests/core/audio.test.js
 scripts/build-opl.sh                          # only the FM synthesizer (build-core.sh runs it)
 node tests/browser/browser.test.js            # needs Chrome or Chromium
+node tests/browser/deck.test.js               # the Neon Deck page; needs Chrome or Chromium
 node tests/automation/mcp.test.js             # needs Chrome or Chromium
 node tests/automation/headless.test.js
 ```

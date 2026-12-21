@@ -14,7 +14,7 @@ writes in Spanish).
   `web/js/core/pc_machine.js`, tests in Node.
 - **Phase 2 (the web shell): in progress.** Done: the page, floppy and hard-disk libraries
   with remote sync, `dist/`, CRT filter, function keys, sound (with FM music). Not done:
-  screen keyboard.
+  a screen keyboard on `index.html` (the Neon Deck page has one, "Neon Deck page").
   Snapshots: done ("Snapshots").
   MCP on the open page and on a PC without a browser: done ("MCP on the page", "MCP without
   a browser").
@@ -219,6 +219,10 @@ The user chooses the priority. Candidates:
 3. Speed: about 30 MIPS on the user's computer. The known limits are in v86: code that
    is written while it runs, and the planar VGA writes in JavaScript.
 
+`COMPATIBILITY.md` (2026-12-17) lists what v86 changes for DOS, Windows 3.x, 9x and NT
+(memory, `cpuid_level`, ACPI, workarounds in the core, drivers in the guest) and more
+candidates (machine profiles, memory, VGA memory, absolute mouse).
+
 Open: which system the page starts with (FreeDOS in the site means to publish its
 license and sources); hard disks larger than memory allows (each read copies the whole
 disk).
@@ -328,6 +332,19 @@ on the WebDAV server).
 Before the site is public: SeaBIOS is LGPL v3 and the project is GPL v2, so the site
 must say where the source code is.
 
+## Shell scripts with CRLF in a Windows checkout (2026-12-16)
+
+The user ran `scripts/build-core.sh` from WSL on the Windows checkout: "/bin/bash^M: bad
+interpreter". Git for Windows has `core.autocrlf=true`, so the checkout wrote the `.sh` files
+with CRLF (the repository has LF). `.gitattributes` now has `*.sh text eol=lf`, as `pce_ST`
+and `pce_MAC` have. Test: `tests/scripts/build.test.js`, "the shell scripts of the checkout
+have LF line ends" (it failed before the change). An old checkout gets LF only when Git
+writes the files again (delete them, then `git checkout -- scripts/`).
+
+Found at the same time, not changed: `tests/scripts/build_dist.test.js` fails on Windows
+(also before this change). It compares paths with `\` against paths with `/`. On Linux it
+passes.
+
 ## Tests by the user
 
 - 2026-12-12: a Windows 98 boot floppy in drive A and a DOOM ISO in the CD-ROM drive:
@@ -363,6 +380,22 @@ must say where the source code is.
 | Node (from emsdk) | 24.19.0 | `export PATH="$HOME/emsdk/node/24.19.0_64bit/bin:$PATH"` |
 | Node (system) | 18.19.1 | Used by the sibling projects. |
 | make | 4.3 | |
+
+### Windows with WSL (checked 2026-12-16, Ubuntu 26.04)
+
+The second development machine runs Windows; the builds run in WSL on the checkout in
+`/mnt/c/...`. On the first build, `build-core.sh` stopped at "cargo is not installed":
+Rust, Clang and Java were missing in WSL. After the install (README, "On Windows") the
+core built in about 50 s, and the library, scripts, machine, run loop and sound suites
+passed in WSL. The browser and MCP suites were not run there.
+
+| Tool | Version |
+|---|---|
+| Clang | 21.1.8 |
+| Java | OpenJDK 25.0.5.1 |
+| Rust | 1.100.1 (rustup, in `~/.cargo`), with `wasm32-unknown-unknown` |
+| Node | 22.22.1 |
+| make | 4.4.1 |
 
 ## Rules taken from the sibling projects
 
@@ -572,3 +605,113 @@ second, the time of the PC 100 %.
 The hang of 2026-12-13 (no keyboard or mouse) did not happen. The cause of the change is
 not known: the program changed (timer slice, clock) and the disk may have changed too
 (before, the network driver loaded as far as a login box). Not tried: clicks, long use.
+
+## Neon Deck page (2026-12-18)
+
+The user asked for the Neon Deck page of the sibling projects here. Port from pce_ST's
+`web/deck.html` and `web/js/deck/`, changed for the PC. Details, files and the rules it
+copies from `ui.js`: `implementation/NEON_DECK.md`.
+
+Decisions of the user (2026-12-18):
+
+- **A PC keyboard on the deck** (new code with tests): 101 keys without Print Screen and
+  Pause, which `keymap.js` does not send. `index.html` stays without a screen keyboard.
+- **Port first, fix the layout later.** The layout problems that are pending in pce_ST,
+  pce_MAC and A8E are here too (EMULATION: TELEMETRY covers part of MEDIA; short windows:
+  low-row panels below the canvas, SNAPSHOTS over the keypad of the deck keyboard). They
+  are to be fixed in the four projects together.
+
+What is different from the sibling decks:
+
+- `deck_machine.js` talks to `emulator_worker.js` itself (there is no app proxy): the
+  same commands and events as `ui.js`. The PC does not start by itself (START).
+- Screen: a 2D canvas with the worker's picture and the CRT canvas over it, in a 4:3
+  frame (`#deckScreenFrame`). F1-F12 in the screen footer.
+- MACHINE: START / POWER OFF, PAUSE, RESTART, AUDIO, CRT, MOUSE, FULLSCREEN, and memory and
+  speed for the next start. No ROM, no joystick, no turbo.
+- MEDIA: A:, B: and the CD-ROM drive. HARD DISKS: 64-1024 MB, empty (the worker writes
+  the disks; a change on a running PC waits for a restart). SNAPSHOTS: the one slot of
+  `index.html` (SAVE, LOAD).
+- TELEMETRY: SPEED % (the PC's time against the real time), MIPS, pictures, IRQ 0 rate,
+  and the BIOS data area (conventional memory, video mode, columns and rows, floppy
+  drives, hard disks, shift and lock keys).
+
+Bug found by the deck tests, fixed before the commit: the screen stops its mouse events
+(so that p5 does not see them), so a `mouseup` listener on `window` never saw the button
+go up and the PC kept the button down. The window now listens in the capture phase. The
+sibling decks are not affected: they listen for `mouseup` on the screen itself.
+
+Tests: `tests/library/deck_logic.test.js` (34), `tests/browser/deck.test.js` (29, one with
+WebGL2 in software).
+
+Not verified: Firefox and Safari, a HiDPI screen, the CRT filter on a real GPU, sound on
+the deck, a real WebDAV server from the deck, DOS and Windows programs on the deck.
+
+## Neon Deck layout in short and narrow windows (2026-12-18)
+
+The layout item that was pending in the four projects (see "Neon Deck page" above).
+
+- **Problem:** at the old minimum canvas (1100 x 700) there is not enough room for every
+  panel at its minimum size: the side column needs 850 px in EMULATION (MACHINE 200,
+  MEDIA 250, TELEMETRY 340), the STORAGE low row needs 620 px (library 320, hard disks
+  290). In EMULATION, TELEMETRY covered part of MEDIA; in a short window the low row was
+  below the canvas and SNAPSHOTS covered the keypad of the deck keyboard. `deck.html`
+  had `overflow: hidden`, so the parts of the canvas outside the window could not be
+  reached.
+- **Decision (user):** the canvas grows, and the page scrolls in a smaller window. No
+  overlap, and every panel keeps its minimum size.
+- **Fix:** the same as in pce_ST (its finding 45). `deck_logic.MIN_CANVAS` (1140 x 850)
+  is the minimum canvas of Neon Deck. `defaultPanels` has one rule for each column: the
+  side column stacks MACHINE, MEDIA and the panel under it; the low row is at least
+  220 px high and stays inside the canvas; SNAPSHOTS is always under PANELS. The screen
+  follows the window height. `deck.html` has no `overflow` rule now, and the canvas
+  margins are 44 px.
+- **Tests first:** `tests/library/deck_logic.test.js` (36): every panel inside the canvas
+  at its minimum size, no overlap between the visible panels, in 10 window sizes; the
+  side column; SNAPSHOTS; EMULATION; the minimum canvas. It passes.
+  `tests/browser/deck.test.js` has the new test "a window smaller than the canvas scrolls
+  to every panel ..." (from pce_ST, where it failed before the fix).
+- **Not verified here:** the browser tests did not run: there is no `build/out/` and Rust
+  (`cargo`) is not installed in WSL on this machine, so `scripts/build-core.sh` stops.
+- **Not changed:** a layout saved by Neon Deck before this fix keeps its old rectangles;
+  choose a preset again to get the new ones.
+
+## Neon Deck panel headers as tabs (2026-12-19)
+
+- **Request (user):** panel headers drawn as a tab in the frame color, from the top-left
+  corner, as wide as the title, with a diagonal right edge, not as a full-width strip. In
+  the four projects (A8E, pce_MAC, pce_ST, v86_PC), to be reviewed by the user.
+- **Change:** in Neon Deck (`neon-deck-starter` commit `f6636b5`): a new option
+  `DeckAppConfig.panelHeaderStyle` (`"band"`, the default, or `"tab"`), a per-panel
+  `headerStyle`, `DeckPanel.resolveHeaderStyle()` and `DeckAppMainLoop.drawPanelTabFrame()`.
+  Only the drawing changes: geometry, saved layout and hit testing are the same. The new
+  bundle is copied to `web/vendor/neon-deck/neon-deck.js` (before the copy it was the same
+  as `neon-deck-starter` commit `5360274`), and `deck_conf.js` sets `"tab"`.
+- **Test first:** `tests/browser/deck.test.js`, "panel headers are drawn as a solid tab
+  ...": the page style is `tab` and, in the canvas pixels of DECK TOOLS, the tab is in the
+  frame color and the area right of the tab, above the body, is not. It failed before the
+  change.
+- **Results (Chrome in WSL):** `deck.test.js` 31 passed, library 14 files passed.
+- **Not verified:** the other themes than the default one, by eye.
+
+## Neon Deck popups stay in view in a scrolled window (2026-12-20)
+
+- **Request (user):** in `neon-deck-starter`'s new visual tester, the alert and confirm
+  popups moved the page to the top; the user asked for a fix, and for the new bundle in the
+  four projects.
+- **Change:** the Neon Deck bundle comes from `neon-deck-starter` commit `fb83a44`.
+  `DeckPopup` puts its box in the middle of the part of the canvas that the window shows,
+  not in the middle of the full canvas. Before, in a window smaller than the canvas and
+  scrolled, the box was out of view and only the dark cover showed. The same commit also
+  fixes two widgets that this deck does not use: the `DeckDataTable` header width and the
+  `SignalDialWidget` title, which was drawn over the ring. The bundle is copied to
+  `web/vendor/neon-deck/neon-deck.js` (before the copy it was the same as commit `f6636b5`).
+- **Test first:** `tests/browser/deck.test.js`, "in a small scrolled window a popup opens in view, and the
+  page does not scroll": a 600 x 400 window scrolled to the bottom right; an alert box
+  must be inside the window and the scroll position must not change. It failed with the
+  old bundle (the box was at -198, -139). The first version read the scroll position too
+  early, before the scroll bars came, and failed by 16 px in two projects; it now waits
+  for the page to settle.
+- **Results (Chrome in WSL):** `deck.test.js` 32 passed.
+- **Not verified:** a real touch device, Firefox and Safari.
+
