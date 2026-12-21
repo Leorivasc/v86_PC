@@ -18,7 +18,7 @@ the session; `?library=<name>` gives the page its own libraries, as on `index.ht
 |---|---|
 | `web/deck.html` | The page: styles of the screen host, the script order. |
 | `web/vendor/p5/p5.js` | p5.js v1.4.1 (the same file as pce_ST's, from `neon-deck-starter/vendor/`, commit `5360274`). |
-| `web/vendor/neon-deck/neon-deck.js` | The Neon Deck bundle (`neon-deck-starter/dist/`, commit `f6636b5`: the commit above plus the panel header style of 2026-12-19, see `NOTES.md`). Do not edit: it is generated there. |
+| `web/vendor/neon-deck/neon-deck.js` | The Neon Deck bundle (`neon-deck-starter/dist/`, commit `fb83a44`: the commit above plus the panel header style of 2026-12-19 and the popup that stays in view of 2026-12-20, see `NOTES.md`). Do not edit: it is generated there. |
 | `web/js/deck/deck_conf.js` | `DeckAppConfig`: the page key `v86_pc_deck` (Neon Deck keeps the layout in `localStorage.neonDeckState` under it) and `panelHeaderStyle: "tab"` (panel headers are tabs, not full-width strips). |
 | `web/js/deck/deck_logic.js` | Pure logic (Node and page): clip path, screen fit (4:3), presets, panel under a point, panel order, the PC keyboard layout, key rectangles, modifiers, the BIOS data area, video mode names, rates. |
 | `web/js/deck/deck_machine.js` | `V86_PCDeckMachine`: the worker (`emulator_worker.js`), the screen (2D canvas and CRT canvas), keyboard, mouse, power, pause, restart, memory and speed, floppies, the CD, the floppy library, the snapshot, drops. |
