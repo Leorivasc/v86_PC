@@ -756,3 +756,28 @@ The layout item that was pending in the four projects (see "Neon Deck page" abov
 - **Not verified:** a real phone, Firefox and Safari. The published site changes only
   when the user publishes it.
 
+## The layout preset follows the window (2026-12-30)
+
+- **Request (user):** when the window goes to fullscreen and back, the layout preset fits
+  the new size. **Decision (user):** make it an automatic feature of Neon Deck
+  (`neon-deck-starter`), so every Neon Deck application gets it, and then use it here.
+  Before, only the canvas followed the window; the panels kept the rectangles of the
+  window where the preset was chosen.
+- **Neon Deck:** a page can give `fitPanels(view, context)`. The framework fits the panels
+  at start, on each `windowResized` and on `resetLayout()`, until the user drags or
+  resizes a panel (saved as `layoutFitted`). `fitLayout()` applies it again. A refit
+  changes only the rectangles, not the visibility.
+- **Change:** `web/vendor/neon-deck/neon-deck.js` is the new bundle (built from the
+  `neon-deck-starter` commit `4795963`). `web/js/deck/deck_panels.js` gives
+  `fitPanels` (`deck_logic.defaultPanels` of the preset in use for the window size), and
+  `applyLayoutPreset` calls `fitLayout()` in place of `applyPanelLayout`,
+  `syncPanelBoundComponents` and `saveLayoutState`.
+- A layout saved before this change is kept as it is (it can be a layout made by hand); it
+  follows the window after the next preset choice.
+- **New test:** `deck.test.js`, "the preset follows the window (fullscreen on and off)
+  until the user drags a panel". With the old `deck_panels.js` it fails ("timed out
+  waiting for: STORAGE for 1920x1080").
+- **Results (Chrome in WSL):** `deck.test.js` 34 passed. The other suites were not
+  run: they do not load the deck.
+- **Not verified:** the real Fullscreen API in headless Chrome (the test changes the window
+  size, which sends the same `resize` event); Firefox and Safari.
