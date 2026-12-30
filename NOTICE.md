@@ -33,7 +33,7 @@ run inside the emulated PC.
 `scripts/serve.js`, `scripts/dist.htaccess` and `tests/browser/cdp.js` come from pce_MAC (GPL v2, by Leo Rivas),
 changed here. The WebSocket client is in `automation/websocket.js`, and the MCP part of
 `automation/mcp_server.js` follows pce_MAC's. The look of the page also comes from pce_MAC: `web/style.css`, the layout of
-`web/index.html`, `web/vendor/` and `web/assets/`.
+`web/classic.html`, `web/vendor/` and `web/assets/`.
 
 ## pce_ST
 
@@ -59,16 +59,16 @@ own (`roms/user/`, ignored by git).
 
 ## p5.js
 
-`web/vendor/p5/p5.js`, used by the experimental Neon Deck page (`web/deck.html`):
+`web/vendor/p5/p5.js`, used by the Neon Deck page (`web/index.html`, the main view):
 p5.js v1.4.1, <https://p5js.org>, by the Processing Foundation and contributors.
 License: GNU LGPL v2.1 (some included parts are under the MIT license; see the notices
 in the file).
 
 ## Neon Deck
 
-`web/vendor/neon-deck/neon-deck.js`, the panel framework of `web/deck.html`: the Neon
+`web/vendor/neon-deck/neon-deck.js`, the panel framework of `web/index.html`: the Neon
 Deck bundle of `neon-deck-starter` (commit `5360274`), by Leo Rivas. The deck page itself
-(`web/deck.html`, `web/js/deck/`) is based on the Neon Deck page of pce_ST (GPL v2, by Leo
+(`web/index.html`, `web/js/deck/`) is based on the Neon Deck page of pce_ST (GPL v2, by Leo
 Rivas), which comes from jsA8E and pce_MAC by the same author.
 
 ## Project code

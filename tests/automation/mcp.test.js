@@ -137,7 +137,7 @@ let chromePort;
   let failed = 0, passed = 0;
   try {
     chromePort = chrome.port;
-    const page = await chrome.openPage(base + "/web/index.html?library=mcp");
+    const page = await chrome.openPage(base + "/web/classic.html?library=mcp");
     await page.waitFor("!!window.V86_PCPage", 20000, "the page");
     session = createSession({ port: chromePort, cwd: work });
     for (const t of tests) {

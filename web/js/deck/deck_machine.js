@@ -1,4 +1,4 @@
-// Emulator bridge of the Neon Deck page (deck.html).
+// Emulator bridge of the Neon Deck page (index.html).
 //
 // This file owns every DOM part of the deck page: the PC screen (a 2D canvas and the CRT
 // canvas over it, laid over the p5 canvas), the physical keyboard, the mouse (Pointer
@@ -7,8 +7,8 @@
 // state on every frame; they never talk to the worker for an action.
 //
 // The deck is a second page: it uses the same worker, floppy library, hard-disk library,
-// snapshot slot and preference keys as index.html, so a setting made on one page applies
-// on the other. index.html keeps its logic in js/app/ui.js and its DOM panels; the parts
+// snapshot slot and preference keys as classic.html, so a setting made on one page applies
+// on the other. classic.html keeps its logic in js/app/ui.js and its DOM panels; the parts
 // of that logic the deck needs are repeated here without DOM, and those modules are not
 // changed. The same rules as ui.js:
 //   - the PC does not start by itself: START turns it on with the mounted disks;
@@ -34,7 +34,7 @@
   const DISK_LED_MS = 120;
   // The same preference keys as js/app/ui.js.
   const KEYS = Object.freeze({ crt: "v86_pc_crt_enabled", audio: "v86_pc_audio_enabled" });
-  // The same choices as the Memory and Speed selects of index.html. index.html does not
+  // The same choices as the Memory and Speed selects of classic.html. classic.html does not
   // keep them; the deck does not either: each page starts with the defaults.
   const MEMORY_OPTIONS = [
     { label: "4 MB", value: 4 },
@@ -81,7 +81,7 @@
     screenRect: null,
   };
 
-  // Tests give each page its own libraries ("?library=name"), as on index.html.
+  // Tests give each page its own libraries ("?library=name"), as on classic.html.
   const suffix = readUrlParam("library");
   const named = function (name) { return name + (suffix ? "_" + suffix : ""); };
   const HD_DATABASE = named("v86_pc_hd_library");
@@ -140,7 +140,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // Preferences shared with index.html.
+  // Preferences shared with classic.html.
 
   function readPref(key) {
     try { return window.localStorage ? window.localStorage.getItem(key) : null; } catch (e) { return null; }
@@ -262,7 +262,7 @@
 
   // ---------------------------------------------------------------------
   // Screen: a DOM frame laid over the Neon Deck p5 canvas. It holds the picture of the PC
-  // (canvas#screen, 2D) and the CRT filter over it (canvas#crt, WebGL2), as index.html.
+  // (canvas#screen, 2D) and the CRT filter over it (canvas#crt, WebGL2), as classic.html.
 
   function createScreen() {
     const container = document.getElementById("cnv");
@@ -638,7 +638,7 @@
     });
   }
 
-  // Memory and speed are for the next start, as on index.html.
+  // Memory and speed are for the next start, as on classic.html.
   function setMemoryMB(value) {
     const mb = Number(value);
     if (!MEMORY_OPTIONS.some(function (o) { return o.value === mb; }) || mb === state.memoryMB) return;
@@ -945,7 +945,7 @@
     return libraryAction(libraryCall("purgeTrash", entry.id), "Purged " + entry.name);
   }
 
-  // Package export and import use the same .v86pc format as index.html.
+  // Package export and import use the same .v86pc format as classic.html.
   function exportLibrary(workspaceOnly) {
     const method = workspaceOnly ? "exportWorkspacePackage" : "exportPackage";
     const fileName = (workspaceOnly ? "workspace" : "library") + PACKAGE_EXTENSION;
@@ -990,7 +990,7 @@
   }
 
   // ---------------------------------------------------------------------
-  // The snapshot: one slot in the hard-disk library, the same as on index.html. It keeps
+  // The snapshot: one slot in the hard-disk library, the same as on classic.html. It keeps
   // the machine, the hard disks as they were and the names of the floppies and the CD.
 
   function refreshSnapshot() {
