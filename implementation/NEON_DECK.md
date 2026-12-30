@@ -21,7 +21,7 @@ the session; `?library=<name>` gives the page its own libraries, as on `classic.
 |---|---|
 | `web/index.html` | The page: styles of the screen host, the script order. |
 | `web/vendor/p5/p5.js` | p5.js v1.4.1 (the same file as pce_ST's, from `neon-deck-starter/vendor/`, commit `5360274`). |
-| `web/vendor/neon-deck/neon-deck.js` | The Neon Deck bundle (`neon-deck-starter/dist/`, commit `fb83a44`: the commit above plus the panel header style of 2026-12-19 and the popup that stays in view of 2026-12-20, see `NOTES.md`). Do not edit: it is generated there. |
+| `web/vendor/neon-deck/neon-deck.js` | The Neon Deck bundle (`neon-deck-starter/dist/`, commit `fb83a44`: the commit above plus the panel header style of 2026-12-19 and the popup that stays in view of 2026-12-20, see `NOTES.md`). Since 2026-12-30 it is built from commit `4795963` and has the layout that follows the window (`fitPanels`, `fitLayout()`). Do not edit: it is generated there. |
 | `web/js/deck/deck_conf.js` | `DeckAppConfig`: the page key `v86_pc_deck` (Neon Deck keeps the layout in `localStorage.neonDeckState` under it) and `panelHeaderStyle: "tab"` (panel headers are tabs, not full-width strips). |
 | `web/js/deck/deck_logic.js` | Pure logic (Node and page): clip path, screen fit (4:3), presets, panel under a point, panel order, the PC keyboard layout, key rectangles, modifiers, the BIOS data area, video mode names, rates. |
 | `web/js/deck/deck_machine.js` | `V86_PCDeckMachine`: the worker (`emulator_worker.js`), the screen (2D canvas and CRT canvas), keyboard, mouse, power, pause, restart, memory and speed, floppies, the CD, the floppy library, the snapshot, drops. |
@@ -79,6 +79,14 @@ the session; `?library=<name>` gives the page its own libraries, as on `classic.
 - **Presets.** EMULATION (screen, machine, media, telemetry), WORK (adds the floppy
   library, the data feed and the snapshot), STORAGE (floppy library, hard disks, remote
   sync). The PANELS panel switches them and opens single panels (also KEYBOARD).
+- **The preset follows the window.** The configuration gives Neon Deck `fitPanels(view)`:
+  `deck_logic.defaultPanels` of the preset in use for `view.width` x `view.height`.
+  Neon Deck calls it at start and on each new window size (fullscreen on and off, a
+  maximized or resized window), so the panels fill the window. A refit changes only the
+  rectangles: a panel opened or closed from PANELS stays so. `applyLayoutPreset(name)`
+  calls Neon Deck's `fitLayout()`. When the user drags or resizes a panel, the layout
+  stops following the window (`NeonDeck.isLayoutFitted()` is false) until a preset is
+  chosen again. A layout saved before 2026-12-30 (no `layoutFitted`) is kept as it is.
 - **Layout.** Three columns. The left one: the Neon Deck tools, PANELS, SNAPSHOTS. The
   middle one: the screen and the low row under it. The side one: MACHINE, MEDIA and one
   panel under them (data feed, telemetry, remote sync). The panels of a column do not
