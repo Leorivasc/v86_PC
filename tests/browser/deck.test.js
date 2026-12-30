@@ -1,5 +1,5 @@
 "use strict";
-// Tests of web/deck.html (the Neon Deck page) in a real (headless) Chrome.
+// Tests of web/index.html (the Neon Deck page) in a real (headless) Chrome.
 //
 // Usage:  node tests/browser/deck.test.js [--only=text]
 // Requirements: as tests/browser/browser.test.js (scripts/build-core.sh already run and
@@ -81,7 +81,7 @@ const openPages = new Set();
 async function openDeck(options) {
   const opts = options || {};
   const library = opts.library || "deck-" + ++libraries;
-  const page = await chrome.openPage(base + "/web/deck.html?library=" + library + (opts.query === undefined ? "&crt=0" : opts.query));
+  const page = await chrome.openPage(base + "/web/index.html?library=" + library + (opts.query === undefined ? "&crt=0" : opts.query));
   page.library = library;
   openPages.add(page);
   const close = page.close;
@@ -98,7 +98,7 @@ async function openDeck(options) {
 }
 
 async function openIndex(library) {
-  const page = await chrome.openPage(base + "/web/index.html?library=" + library);
+  const page = await chrome.openPage(base + "/web/classic.html?library=" + library);
   openPages.add(page);
   const close = page.close;
   page.close = function () { openPages.delete(page); return close(); };
@@ -160,6 +160,25 @@ test("the deck page loads in English with the WORK preset, the PC off and no err
   assert.equal(ui.start, "START");
   await page.sleep(500);
   await noPageErrors(page);
+  await page.close();
+});
+
+test("the deck is the main view: CLASSIC opens classic.html after a confirmation, and classic.html links back", async function () {
+  const page = await openDeck();
+  assert.equal(await page.evaluate("location.pathname"), "/web/index.html");
+  const search = await page.evaluate("location.search");
+  const point = await page.evaluate("(function(){var p=DeckAppMainLoop.panelWidgets.find(function(e){return e.key==='machine';}).widget;" +
+    "var b=p.buttons.find(function(t){return t.label==='CLASSIC';});" +
+    "var c=document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect();" +
+    "return {x:c.left+b.x+b.w/2,y:c.top+b.y+b.h/2};})()");
+  await clickCanvas(page, point);
+  await page.waitFor("DeckAppMainLoop.popupManager.isOpen()", 5000, "the confirmation");
+  await page.evaluate("DeckAppMainLoop.popupManager.close(true); true");
+  await page.waitFor("location.pathname === '/web/classic.html' && document.readyState === 'complete' && !!window.V86_PCPage", 20000, "the classic view");
+  assert.equal(await page.evaluate("location.search"), search, "the URL options go with the page");
+  assert.equal(await page.evaluate("document.getElementById('linkDeckView').getAttribute('href')"), "index.html");
+  await page.evaluate("document.getElementById('linkDeckView').click(); true");
+  await page.waitFor("location.pathname === '/web/index.html' && window.DeckAppMainLoop && DeckAppMainLoop.layoutManager", 20000, "the deck again");
   await page.close();
 });
 
@@ -520,7 +539,7 @@ test("PAUSE stops the PC's time and CONTINUE starts it again; RESTART boots the 
   await page.close();
 });
 
-test("AUDIO and CRT are shared preferences with index.html", async function () {
+test("AUDIO and CRT are shared preferences with classic.html", async function () {
   let page = await openDeck({ query: "" });
   const library = page.library;
   await page.evaluate("V86_PCDeckMachine.setAudioEnabled(false); V86_PCDeckMachine.setCrtEnabled(false); true");
@@ -622,7 +641,7 @@ test("the MEDIA panel names the floppies and the CD; the screen footer shows the
 
 // ---- snapshots ----
 
-test("snapshots: SAVE keeps the running PC in the slot that index.html shows; LOAD brings it back", async function () {
+test("snapshots: SAVE keeps the running PC in the slot that classic.html shows; LOAD brings it back", async function () {
   let page = await openDeck();
   const library = page.library;
   await boot(page, sectors.echo());
@@ -645,7 +664,7 @@ test("snapshots: SAVE keeps the running PC in the slot that index.html shows; LO
   await page.evaluate("V86_PCDeckMachine.powerOff().then(function () { return true; })");
   await page.close(true);
   page = await openIndex(library);
-  await page.waitFor("document.getElementById('snapshotState').textContent === 'Saved'", 10000, "the slot on index.html");
+  await page.waitFor("document.getElementById('snapshotState').textContent === 'Saved'", 10000, "the slot on classic.html");
   await page.evaluate("localStorage.clear(); true");
   await page.close();
 });

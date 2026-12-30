@@ -715,3 +715,44 @@ The layout item that was pending in the four projects (see "Neon Deck page" abov
 - **Results (Chrome in WSL):** `deck.test.js` 32 passed.
 - **Not verified:** a real touch device, Firefox and Safari.
 
+## The Neon Deck page is the main view (2026-12-30)
+
+- **Request (user):** the Neon Deck page is the main view in the four projects, and the
+  former page stays as an alternative. **Decision (user):** rename the files, keep no
+  `deck.html`, and point every reference to the new names.
+- **Change:** `web/deck.html` is now `web/index.html`; the former `web/index.html` is
+  `web/classic.html`. The titles do not change. `scripts/serve.js` (`/` goes to
+  `web/index.html`) and the redirect page of `scripts/build-dist.sh` do not change, so both
+  open the deck. The MACHINE panel of the deck has a CLASSIC button (after FULLSCREEN, so
+  no list covers it): after a confirmation it opens `classic.html` with the same URL
+  options. The classic view has a deck link, `#linkDeckView`, next to the layout buttons
+  (style `.viewSwitchLink` in `web/style.css`). The deck's storage keys do not depend on
+  the file name (`pageKey`). The comments in `web/js/deck/` and the tests now say
+  `classic.html` for the classic view and `index.html` for the deck.
+- **MCP on the page:** `automation/page.js` looks for a tab titled `v86_PC`, and
+  `V86_PCPage` comes from `ui.js`, so the MCP server on the page needs the classic view
+  (`web/classic.html`). `README.md` says so. Not changed.
+- **Tests changed for the new names (not weakened):** `browser.test.js` and
+  `tests/automation/mcp.test.js` open `/web/classic.html`; `deck.test.js` opens
+  `/web/index.html` for the deck and `/web/classic.html` where it checks the classic
+  view. `tests/scripts/build_dist.test.js` counts the 30 files of the classic view in
+  `classic.html` (the same file under its new name).
+- **New tests:** `deck.test.js`, "the deck is the main view: CLASSIC opens classic.html
+  after a confirmation, and classic.html links back"; `build_dist.test.js`, every file that
+  the main view (the deck, 21 files with its worker) loads is in `dist/`.
+- **Results (Chrome in WSL, 8 GB):** library 14 files, scripts 4 files and the publish
+  workflow passed; `deck.test.js` 33 passed (peak Chrome memory 2.8 GB). Run alone,
+  "what the PC writes on a floppy goes into its library entry" passed; under load it had
+  failed. `browser.test.js` cannot finish: Chrome passes 6 GB and WSL stops answering
+  (WSAETIMEDOUT). This is not caused by this change: HEAD does the same (5 GB after 4
+  tests). With each test alone, HEAD passed 27 of 33 and this change 23 of 33; the
+  failures change from run to run (memory, time-outs), and "restart boots the PC again"
+  fails in both. `mcp.test.js` and `headless.test.js` were not run.
+- **Open problem (before this change):** the classic view uses too much memory in
+  `browser.test.js`. The other projects stay at 1.7-2.4 GB in their browser suites, and
+  the deck of this project at 2.8 GB with the same core and worker, so the cause is
+  probably in the classic view (`web/js/app/`) or in these tests. To do: measure
+  `classic.html` without the tests (CRT on and off), then compare heap snapshots.
+- **Not verified:** a real phone, Firefox and Safari. The published site changes only
+  when the user publishes it.
+

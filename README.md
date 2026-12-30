@@ -63,10 +63,14 @@ Choose a bootable floppy or CD-ROM image and press the play button.
 
 Download what you cannot lose: a browser can delete its data.
 
-**Neon Deck page (experimental):** `http://127.0.0.1:8080/web/deck.html` shows the same PC
+**Two views.** `http://127.0.0.1:8080/` opens the main view, the Neon Deck page
+(`web/index.html`). The classic view is `web/classic.html`: the CLASSIC button of the deck's
+MACHINE panel opens it, and its deck button (next to the layout buttons) comes back. The
+MCP server on the page needs the classic view (`automation/page.js` looks for a tab titled
+`v86_PC`). The deck shows the same PC
 with movable panels on a canvas: the screen with F1 to F12, a PC keyboard on the screen,
 the floppy library, hard disks, the snapshot, remote sync, a data feed and telemetry. It
-uses the same libraries and settings as the main page. See `implementation/NEON_DECK.md`.
+uses the same libraries and settings as the classic view. See `implementation/NEON_DECK.md`.
 
 ## Set up the software in the PC
 

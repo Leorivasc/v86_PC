@@ -67,14 +67,15 @@ function files(dir) {
   console.log("ok - dist/ has the page, the core, the notices and the licenses only");
 }
 
-// Every file that the page and the worker load is there, with relative paths.
+// Every file that the classic view (classic.html) and the worker load is there, with
+// relative paths.
 {
   const dir = project();
   assert.equal(build(dir).status, 0);
   const web = path.join(dir, "dist/web");
   const read = (name) => fs.readFileSync(path.join(web, name), "utf8");
   const refs = [
-    ...[...read("index.html").matchAll(/<(?:script|link)[^>]+(?:src|href)="(?!data:)([^"]+)"/g)].map((m) => m[1]),
+    ...[...read("classic.html").matchAll(/<(?:script|link)[^>]+(?:src|href)="(?!data:)([^"]+)"/g)].map((m) => m[1]),
     ...[...read("emulator_worker.js").matchAll(/"([^"\n]+\.(?:js|wasm|bin))"/g)].map((m) => m[1]),
     ...[...read("js/app/ui.js").matchAll(/new Worker\("([^"]+)"\)/g)].map((m) => m[1]),
   ];
@@ -84,6 +85,25 @@ function files(dir) {
     assert.ok(fs.existsSync(path.join(web, ref)), "not in dist/: " + ref);
   }
   console.log("ok - every file that the page loads is in dist/");
+}
+
+// The main view (index.html, the Neon Deck page) and its worker: the same check.
+{
+  const dir = project();
+  assert.equal(build(dir).status, 0);
+  const web = path.join(dir, "dist/web");
+  const read = (name) => fs.readFileSync(path.join(web, name), "utf8");
+  const refs = [
+    ...[...read("index.html").matchAll(/<(?:script|link)[^>]+(?:src|href)="(?!data:)([^"]+)"/g)].map((m) => m[1]),
+    ...[...read("js/deck/deck_machine.js").matchAll(/new Worker\("([^"]+)"\)/g)].map((m) => m[1]),
+  ];
+  assert.equal(refs.length, 21);
+  assert.ok(refs.includes("js/deck/deck_panels.js"), "the page is the deck");
+  for (const ref of refs) {
+    assert.doesNotMatch(ref, /^(\/|https?:)/);
+    assert.ok(fs.existsSync(path.join(web, ref)), "not in dist/: " + ref);
+  }
+  console.log("ok - every file that the main view (the deck) loads is in dist/");
 }
 
 // A missing part of the core stops the script before it makes a site.

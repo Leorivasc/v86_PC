@@ -1,22 +1,25 @@
-# The Neon Deck page (`web/deck.html`)
+# The Neon Deck page (`web/index.html`)
 
-An experimental second page for the emulator. It draws the shell on a p5.js canvas with
-the Neon Deck framework (movable panels, themes, popups, a data feed). `web/index.html`
-stays the main page and is not changed: both pages use the same worker, libraries and
-browser storage.
+The main view of the emulator (since 2026-12-30): the server's `/` and the published site
+open it. It draws the shell on a p5.js canvas with the Neon Deck framework (movable
+panels, themes, popups, a data feed). The former page is the classic view,
+`web/classic.html`: the CLASSIC button of the MACHINE panel opens it (after a
+confirmation, with the same URL options), and its deck button, next to the layout
+buttons, comes back. Both pages use the same worker, libraries and browser storage.
 
-Origin: the deck page of pce_ST (`web/deck.html`, `web/js/deck/`), itself from pce_MAC and
-A8E (`jsA8E/deck.html`, its guide `implementation/neon_deck.md`). Ported here on
+Origin: the deck page of pce_ST (`web/index.html`, `web/js/deck/`), itself from pce_MAC and
+A8E (`jsA8E/index.html`, its guide `implementation/neon_deck.md`). Ported here on
 2026-12-18 and changed for the PC. Attribution of p5.js and Neon Deck: `NOTICE.md`.
 
-Open it at `http://127.0.0.1:8080/web/deck.html` (`?crt=0` turns the CRT filter off for
-the session; `?library=<name>` gives the page its own libraries, as on `index.html`).
+Open it at `http://127.0.0.1:8080/` (the server sends `/` to `web/index.html`; use
+`web/index.html?crt=0` for options: `?crt=0` turns the CRT filter off for
+the session; `?library=<name>` gives the page its own libraries, as on `classic.html`).
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `web/deck.html` | The page: styles of the screen host, the script order. |
+| `web/index.html` | The page: styles of the screen host, the script order. |
 | `web/vendor/p5/p5.js` | p5.js v1.4.1 (the same file as pce_ST's, from `neon-deck-starter/vendor/`, commit `5360274`). |
 | `web/vendor/neon-deck/neon-deck.js` | The Neon Deck bundle (`neon-deck-starter/dist/`, commit `fb83a44`: the commit above plus the panel header style of 2026-12-19 and the popup that stays in view of 2026-12-20, see `NOTES.md`). Do not edit: it is generated there. |
 | `web/js/deck/deck_conf.js` | `DeckAppConfig`: the page key `v86_pc_deck` (Neon Deck keeps the layout in `localStorage.neonDeckState` under it) and `panelHeaderStyle: "tab"` (panel headers are tabs, not full-width strips). |
@@ -30,11 +33,11 @@ the session; `?library=<name>` gives the page its own libraries, as on `index.ht
 
 ## How it works
 
-- **The rules of `index.html` are copied, not shared.** `web/js/app/ui.js` builds its
+- **The rules of `classic.html` are copied, not shared.** `web/js/app/ui.js` builds its
   DOM, so the deck repeats its logic in `deck_machine.js`; `ui.js` and the `*_ui.js`
   panels are not changed. The PC does not start by itself: START turns it on with the
   disks in the drives. POWER OFF saves the floppies into the library and takes the CD
-  out (a CD is used once, as on `index.html`).
+  out (a CD is used once, as on `classic.html`).
 - **Screen.** A frame (`#deckScreenFrame`) over the p5 canvas in the SCREEN panel holds
   the picture of the worker (`canvas#screen`, 2D, the size of the video mode) and the
   CRT filter over it (`canvas#crt`, WebGL2, the pixels of the display). The frame is 4:3
@@ -52,14 +55,14 @@ the session; `?library=<name>` gives the page its own libraries, as on `index.ht
   without Print Screen and Pause (the keymap does not send them): 99 keys in 46 half-key
   columns and 6 rows (main block, cursor block, numeric keypad). Shift, Ctrl and Alt on
   both sides are one-shot modifiers (two quick taps lock them); Caps Lock, Num Lock and
-  Scroll Lock are ordinary keys (the PC keeps their state). `index.html` has no screen
+  Scroll Lock are ordinary keys (the PC keeps their state). `classic.html` has no screen
   keyboard.
 - **Mouse.** A click on the running screen captures the pointer (Pointer Lock). Left 1,
   right 2, middle 4, as in `ui.js`. A button let go outside the screen is seen by a
   capture-phase listener of the window: the screen stops its mouse events, so that p5
-  does not take them as clicks on the deck. No touch trackpad (`index.html` has none).
+  does not take them as clicks on the deck. No touch trackpad (`classic.html` has none).
 - **Memory and speed** (MACHINE panel) are for the next start, with the same choices as
-  `index.html` (4/16/32/64 MB; 4/10/25/50/150 MIPS). Neither page keeps them.
+  `classic.html` (4/16/32/64 MB; 4/10/25/50/150 MIPS). Neither page keeps them.
 - **Floppies** go through the library: a new entry, or a new revision of the entry with
   the same name in the top folder. The PC's writes become a revision 1 s after the last
   write (`floppyChanged`). `.ima`, `.flp` and `.vfd` become `.img`.
@@ -67,12 +70,12 @@ the session; `?library=<name>` gives the page its own libraries, as on `index.ht
   unmount on a running PC waits for the next start; the deck offers to restart now (the
   CD stays in). D: needs C:. A new disk is empty (64, 256, 512 or 1024 MB): `fdisk` and
   `format` in the PC.
-- **Snapshot.** The one slot of `index.html`, in the hard-disk library (SAVE and LOAD; no
+- **Snapshot.** The one slot of `classic.html`, in the hard-disk library (SAVE and LOAD; no
   export). LOAD needs the CD of the snapshot in the drive, asks before it puts the hard
   disks back, and sets the memory and the speed of the snapshot.
 - **Shared settings.** `v86_pc_crt_enabled`, `v86_pc_audio_enabled`, the floppy and
   hard-disk libraries, the snapshot slot and the remote settings are the same as on
-  `index.html`. The deck's own key: `v86_pc_deck_layout_preset`.
+  `classic.html`. The deck's own key: `v86_pc_deck_layout_preset`.
 - **Presets.** EMULATION (screen, machine, media, telemetry), WORK (adds the floppy
   library, the data feed and the snapshot), STORAGE (floppy library, hard disks, remote
   sync). The PANELS panel switches them and opens single panels (also KEYBOARD).
@@ -83,7 +86,7 @@ the session; `?library=<name>` gives the page its own libraries, as on `index.ht
   them in their preset rectangles). MEDIA gets shorter, to its minimum, to give TELEMETRY
   its 340 px. The canvas is never smaller than `deck_logic.MIN_CANVAS` (1140 x 850), the size
   that holds every panel of every preset at its minimum size. In a smaller window the
-  page scrolls: `deck.html` has no `overflow: hidden`, and the canvas margins are 44 px
+  page scrolls: `index.html` has no `overflow: hidden`, and the canvas margins are 44 px
   (as in the layout), so a vertical scroll bar does not cause a horizontal one. The
   screen follows the window height, so it stays in view; in EMULATION the low-row panels
   open over the bottom of the screen.

@@ -1,5 +1,5 @@
 // Hard disks (C: and D:) for the Neon Deck page, without DOM. The same rules as the
-// hard-disk panel of index.html (js/app/harddisk_ui.js), whose logic is repeated here
+// hard-disk panel of classic.html (js/app/harddisk_ui.js), whose logic is repeated here
 // because that module builds its own HTML:
 //   - the library remembers the disk of each unit; the PC gets them when it starts;
 //   - the PC only sees its hard disks when it starts, so a mount or an unmount on a
@@ -9,7 +9,7 @@
 //   - the worker writes the PC's changes into the library itself; a download asks it to
 //     save first;
 //   - a new disk is empty: fdisk and format make it usable in the PC.
-// Not here: the server copies (harddisks/ folder of remote sync). index.html has them.
+// Not here: the server copies (harddisks/ folder of remote sync). classic.html has them.
 // The HARD DISKS panel (deck_panels.js) reads getView() and calls the actions.
 (function () {
   "use strict";

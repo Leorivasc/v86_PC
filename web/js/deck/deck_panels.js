@@ -1,6 +1,6 @@
-// Neon Deck panels of the deck page (deck.html).
+// Neon Deck panels of the deck page (index.html).
 //
-// Each panel matches one part of the index.html interface. Panels draw on the p5 canvas
+// Each panel matches one part of the classic.html interface. Panels draw on the p5 canvas
 // and call window.V86_PCDeckMachine for every machine action; they may read state, for
 // example isRunning(). The PC screen is the only DOM element of the deck; the
 // SCREEN panel places it.
@@ -53,6 +53,11 @@
     window.NeonDeck.confirm({ title: title, message: message, confirmLabel: "OK" }).then(function (ok) {
       if (ok) action();
     });
+  }
+
+  // The URL options (library, crt...) go with the page.
+  function openClassicView() {
+    window.location.href = "classic.html" + window.location.search;
   }
 
   function button(label, opts) {
@@ -212,7 +217,7 @@
   // SCREEN: places the DOM PC screen over the panel body. The footer has the drive and
   // hard-disk LEDs, the machine status and the function keys.
 
-  // Function keys under the picture, as the function-key bar of index.html: the key is
+  // Function keys under the picture, as the function-key bar of classic.html: the key is
   // held while the mouse button is down, and the screen keeps the keyboard focus.
   const FUNCTION_KEYS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"];
   const FKEY_W = 24;
@@ -259,7 +264,7 @@
       return { w: 520, h: 240 };
     }
 
-    // The black display area is the DOM host itself (see deck.html). Neon Deck draws all
+    // The black display area is the DOM host itself (see index.html). Neon Deck draws all
     // panel frames before all panel contents, so a fill here would cover the frame of a
     // panel placed above the screen.
     draw() {
@@ -424,6 +429,14 @@
           w: 80,
           tooltip: "Show the PC screen in fullscreen",
           onClick: M.toggleScreenFullscreen,
+        })),
+        // The classic view is the other page (classic.html). It shares the library,
+        // the preferences and the snapshots, but the machine starts again there.
+        this.add(button("CLASSIC", {
+          tooltip: "Open the classic view (the machine restarts there)",
+          onClick: function () {
+            confirmThen("CLASSIC VIEW", "Open the classic view? The machine restarts there.", openClassicView);
+          },
         })),
       ];
       this.memorySelect = this.add(new window.DeckSelect(0, 0, 70, 22, M.MEMORY_OPTIONS, M.state.memoryMB, {
@@ -1055,7 +1068,7 @@
   }
 
   // -------------------------------------------------------------------
-  // SNAPSHOTS: the one snapshot slot shared with index.html (in the hard-disk library).
+  // SNAPSHOTS: the one snapshot slot shared with classic.html (in the hard-disk library).
 
   // The panel is narrow (112 px of content in the left column) and short (122 px at its
   // minimum height): the buttons are side by side and the text is in short lines.
@@ -1457,7 +1470,7 @@
   }
 
   // -------------------------------------------------------------------
-  // Layout presets, like the Emulation and Work layouts of index.html. Each preset sets
+  // Layout presets, like the Emulation and Work layouts of classic.html. Each preset sets
   // the position and the visibility of every panel (js/deck/deck_logic.js).
 
   const PRESET_STORAGE_KEY = "v86_pc_deck_layout_preset";

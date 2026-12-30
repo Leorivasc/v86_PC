@@ -1,4 +1,4 @@
-// Canvas widgets of the Neon Deck page (deck.html).
+// Canvas widgets of the Neon Deck page (index.html).
 //
 // They add what the PC deck needs to the Neon Deck set: toolbar buttons with active, busy
 // and disabled states, a selectable list, a password field and the PC keyboard. They draw with p5 and take their colors from the active Neon Deck theme (the

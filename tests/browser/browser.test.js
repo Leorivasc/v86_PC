@@ -17,7 +17,7 @@ let chrome, base;
 // Each test has its own disk library: the profile of the browser is one for all tests.
 let libraries = 0;
 async function openPage(library = "test-" + ++libraries) {
-  const page = await chrome.openPage(base + "/web/index.html?library=" + library);
+  const page = await chrome.openPage(base + "/web/classic.html?library=" + library);
   await page.waitFor("!!window.V86_PCPage", 20000, "the page");
   return page;
 }
