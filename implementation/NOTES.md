@@ -781,3 +781,26 @@ The layout item that was pending in the four projects (see "Neon Deck page" abov
   run: they do not load the deck.
 - **Not verified:** the real Fullscreen API in headless Chrome (the test changes the window
   size, which sends the same `resize` event); Firefox and Safari.
+
+## The deck's library EXPORT gave the text "undefined" (2026-12-30)
+
+- **Report (user, on A8E):** the deck's library EXPORT downloads one file with the text
+  "undefined". The same code is in this project's deck.
+- **Cause:** `web/js/deck/deck_machine.js` `exportLibrary` read `result.bytes`. The deck's
+  library is on the main thread (`web/js/core/disk_library.js`), and its export gives an
+  ArrayBuffer in `buffer`. `new Blob([undefined])` is the text "undefined", so EXPORT and
+  WORKSPACE always gave a 9-byte `.v86pc` file. `classic.html` was not affected: its
+  `packageBytes` takes both.
+- **Fix:** `packageBytes(result)` in `deck_machine.js` (bytes, else
+  `new Uint8Array(buffer)`, else an error in the DATA FEED).
+- **New test:** `deck.test.js`, "EXPORT and WORKSPACE download a ZIP package (.v86pc), not
+  the text 'undefined'". Before the fix it failed: "library.v86pc: a ZIP package, got
+  {... size: 9, head: [117,110,100,101]}".
+- **Results (Chrome in WSL):** `deck.test.js` 34 passed, 1 failed.
+- **Flaky test (before this change):** "memory and speed are for the next start; the PC
+  starts with them" fails with "the running PC keeps its speed: 2.986173 !== 50", alone
+  (\`--only\`) too. It fails the same way with the code of \`a121346\` and of \`bed5aa0\`
+  (before the layout fit), so this change does not cause it. It passed earlier on
+  2026-12-30 in the same WSL machine. Not investigated: the speed value is read from a
+  running PC, so it depends on the machine load. The new export test passes alone and in
+  the suite.
