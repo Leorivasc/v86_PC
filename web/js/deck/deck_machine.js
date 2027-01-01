@@ -925,6 +925,15 @@
     return libraryAction(libraryCall("renameFolder", folder.id, name), "Renamed folder to " + name);
   }
 
+  // The library can add the extension, so the message uses the name it gives back.
+  function renameLibraryFile(info, name) {
+    const pending = libraryCall("renameFile", info.id, name);
+    if (pending === null) return libraryAction(null);
+    return libraryAction(Promise.resolve(pending).then(function (result) {
+      log("LIBRARY", "Renamed " + info.name + " to " + (result && result.name ? result.name : String(name).trim()));
+    }));
+  }
+
   function deleteLibraryFolder(folder) {
     return libraryAction(libraryCall("deleteFolder", folder.id), "Deleted folder " + folder.name);
   }
@@ -1274,6 +1283,7 @@
     readLibraryBytes: readLibraryBytes,
     createLibraryFolder: createLibraryFolder,
     renameLibraryFolder: renameLibraryFolder,
+    renameLibraryFile: renameLibraryFile,
     deleteLibraryFolder: deleteLibraryFolder,
     moveLibraryFile: moveLibraryFile,
     listLibraryTrash: listLibraryTrash,

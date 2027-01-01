@@ -176,6 +176,29 @@ async function main() {
   assert.deepEqual(Array.from(new Uint8Array(pulled.buffer)), [1, 1, 7]);
   assert.ok(library.listRevisions(pullEntry.id).length >= 2, "the change became a revision");
 
+  // renameFile: the extension stays, a name without it gets the old one, a name another
+  // disk of the folder has (any case) is refused, metaModified moves (remote sync), and a
+  // mounted disk stays in its drive.
+  const renameA = await library.addFile("RENAME-A.IMG", new Uint8Array([7]));
+  const renameB = await library.addFile("RENAME-B.IMG", new Uint8Array([8]));
+  await library.mountFile(renameA.id, 0);
+  const unmountedBefore = unmounted.length;
+  const renamed = await library.renameFile(renameA.id, "  Renamed.IMG  ");
+  assert.equal(renamed.name, "Renamed.IMG");
+  assert.equal(renamed.mountedSlot, 0, "the disk stays mounted");
+  assert.equal(unmounted.length, unmountedBefore, "no unmount");
+  assert.equal((await library.renameFile(renameA.id, "No extension")).name, "No extension.IMG");
+  await assert.rejects(library.renameFile(renameA.id, "rename-b.img"), /already exists/);
+  await assert.rejects(library.renameFile(renameA.id, "   "), /Invalid disk name/);
+  await assert.rejects(library.renameFile("no-such-id", "X.IMG"), /not found/);
+  assert.equal(library.listFiles().find(function (f) { return f.id === renameA.id; }).name, "No extension.IMG");
+  const renameExport = await library.inspectPackage((await library.exportPackage({})).buffer);
+  const renameRecord = renameExport.manifest.library.find(function (e) { return e.id === renameA.id; });
+  assert.equal(renameRecord.name, "No extension.IMG");
+  assert.ok(Date.parse(renameRecord.metaModifiedAt) > 0, "metaModifiedAt for remote sync");
+  await library.unmountFile(renameA.id);
+  await library.deleteFile(renameA.id);
+  await library.deleteFile(renameB.id);
   console.log("disk_library.test.js passed");
 }
 
