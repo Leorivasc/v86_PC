@@ -804,3 +804,31 @@ The layout item that was pending in the four projects (see "Neon Deck page" abov
   2026-12-30 in the same WSL machine. Not investigated: the speed value is read from a
   running PC, so it depends on the machine load. The new export test passes alone and in
   the suite.
+
+## Rename a disk of the library (2026-12-31)
+
+- **Report (user, on A8E):** after import and export with duplicate disks, there is no way to
+  rename a disk in the library (only folders). The plan was agreed with the user for the four
+  projects.
+- **Core:** `renameFile(id, name)` in `web/js/core/disk_library.js`. The name is normalized;
+  the extension stays (a name without one gets the old one). A name
+  that another disk of the same folder has is refused, case-insensitive
+  (`disk_library_duplicate`). `metaModified` is set, so remote sync carries the rename
+  (`applyMetadata` already takes renames). A mounted floppy stays in its drive.
+- **Deck:** RENAME renames the selected disk, or else the selected folder, to the NAME field.
+  The DATA FEED logs "Renamed X to Y".
+- **Classic view:** a pen button on each disk row (`prompt` for the name). The action column
+  was 112px with a cell of `width: 11em` (132px), so a sixth button already went to a second
+  line. Now the column is 176px, the buttons do not wrap, and the list minimum width is 576px
+  (was 512px). Measured in Chrome on A8E (same CSS): one line, row 26px.
+- **New tests:** `tests/library/disk_library.test.js` (rename, mounted disk, extension,
+  duplicate, blank name, unknown id, manifest); `deck.test.js`, "RENAME renames the selected
+  floppy (it stays in its drive); classic.html renames with the pen of its row". The test opens
+  `classic.html` with the same URL options (`location.search`), so the page uses the test's own
+  libraries (`?library=`).
+- **Results (Chrome and Node 22 in WSL):** `disk_library.test.js` passed; `deck.test.js`
+  36 passed; `browser.test.js` the five library tests (`--only=library`) passed.
+- **Full `browser.test.js`, not finished:** the WSL machine stopped answering twice during it
+  (the second time after "the keys of the real keyboard reach the PC"), with 7.3 GB free at
+  the start. Not investigated; the five tests that use the classic library pass alone.
+- **Not verified:** a rename carried by remote sync to a second machine.

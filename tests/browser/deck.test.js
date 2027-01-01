@@ -551,6 +551,51 @@ test("EXPORT and WORKSPACE download a ZIP package (.v86pc), not the text 'undefi
   }
 });
 
+test("RENAME renames the selected floppy (it stays in its drive); classic.html renames with the pen of its row", async function () {
+  const page = await openDeck();
+  const named = function (name) { return "V86_PC_LIBRARY.listFiles('root').find(function (f) { return f.name === " + JSON.stringify(name) + "; })"; };
+  // Selects the floppy in FLOPPY LIBRARY, types the name and clicks RENAME on the canvas.
+  const renameOnDeck = async function (diskName, newName) {
+    const point = await page.evaluate(`(function () {
+      var p = DeckAppMainLoop.panelWidgets.find(function (e) { return e.key === 'library'; }).widget;
+      var f = ${named(diskName)};
+      p.folderId = 'root';
+      p.list.selectedKey = 'file:' + f.id;
+      p.nameInput.setValue(${JSON.stringify(newName)});
+      var b = p.fileTools.find(function (t) { return t.label === 'RENAME'; });
+      var c = document.querySelector('#cnv canvas.p5Canvas').getBoundingClientRect();
+      return { x: c.left + b.x + b.w / 2, y: c.top + b.y + b.h / 2 };
+    })()`);
+    await clickCanvas(page, point);
+  };
+  try {
+    await page.setViewport(1600, 1000);
+    await page.evaluate("V86_PCDeckMachine.createBlankFloppy('RenameMe', 'root').then(function () { return V86_PCDeckMachine.createBlankFloppy('Taken', 'root'); }).then(function () { return true; })");
+    await page.waitFor(named("RenameMe.img") + " && " + named("Taken.img"), 5000, "two floppies");
+    await page.evaluate("V86_PCDeckMachine.mountLibraryFile(" + named("RenameMe.img") + ", 1).then(function () { return true; })");
+    await page.waitFor(named("RenameMe.img") + ".mountedSlot === 1", 5000, "in the drive");
+    // A name without the extension gets it; the floppy stays in its drive.
+    await renameOnDeck("RenameMe.img", "Renamed");
+    await page.waitFor(named("Renamed.img"), 5000, "the new name");
+    assert.equal(await page.evaluate(named("Renamed.img") + ".mountedSlot"), 1, "still in its drive");
+    // The name of the other floppy (other case) is refused.
+    await renameOnDeck("Renamed.img", "taken.img");
+    await page.sleep(400);
+    assert.ok(await page.evaluate("!!" + named("Renamed.img")), "a taken name is refused");
+    // classic.html: the pen of the row (the prompt answers "Classic").
+    // The same URL options (a page of its own libraries in the tests).
+    await page.evaluate("location.href = 'classic.html' + location.search; true");
+    // classic.html draws the floppy rows when its library panel is open.
+    await page.waitFor("location.pathname.endsWith('/classic.html') && document.readyState === 'complete' && !!window.V86_PCPage && !!document.getElementById('btnDiskLibrary')", 30000, "the classic view");
+    await page.evaluate("if (document.getElementById('diskLibraryPanel').hidden) document.getElementById('btnDiskLibrary').click(); true");
+    await page.waitFor("location.pathname.endsWith('/classic.html') && !!document.querySelector('button.disklib-rename-btn[title=\"Rename Taken.img\"]')", 30000, "the classic view with the library");
+    await page.evaluate("window.prompt = function () { return 'Classic'; }; document.querySelector('button.disklib-rename-btn[title=\"Rename Taken.img\"]').click(); true");
+    await page.waitFor("!!document.querySelector('button.disklib-rename-btn[title=\"Rename Classic.img\"]')", 5000, "the classic row with the new name");
+  } finally {
+    await page.close();
+  }
+});
+
 test("in a small scrolled window a popup opens in view, and the page does not scroll", async function () {
   const page = await openDeck();
   try {
